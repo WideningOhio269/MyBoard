@@ -1,0 +1,174 @@
+// src/hooks/useCardActions.ts
+import { createCard, updateCardPosition, updateCardPin, deleteCard } from '../services/api/cardService'
+import type { Card } from '../services/api/cardService'
+import type { Whiteboard } from '../services/api/whiteboardService'
+import { DESIGN_WIDTH } from '../services/textScaling'
+import { screenToWorld } from '../services/coordinates'
+import { CARD_DUPLICATE_OFFSET, CARD_DRAG_REENABLE_DELAY_MS } from '../services/canvasConstants'
+import { useSelectionStore } from '../stores/selectionStore'
+import type { TextBoxOverlayHandle } from '../components/TextBoxOverlay'
+
+interface UseCardActionsArgs {
+  whiteboard: Whiteboard | null
+  cards: Card[]
+  setCards: React.Dispatch<React.SetStateAction<Card[]>>
+  stagePos: { x: number; y: number }
+  scale: number
+  mousePosRef: React.RefObject<{ x: number; y: number }>
+  isDraggingItemRef: React.MutableRefObject<boolean>
+  textBoxOverlayRef: React.RefObject<TextBoxOverlayHandle | null>
+}
+
+/**
+ * Card CRUD, drag, and coordinate-conversion logic. Deliberately has no
+ * knowledge of Frames - the one place cards and frames genuinely interact
+ * (a card resize re-clamping its child frames) lives in useResizeCascade,
+ * so this hook's boundary stays clean.
+ */
+export function useCardActions({
+  whiteboard, cards, setCards, stagePos, scale, mousePosRef, isDraggingItemRef, textBoxOverlayRef,
+}: UseCardActionsArgs) {
+  const { selectCardForResize, clearSelection } = useSelectionStore()
+
+  // #region quick-menu-actions
+  const handleCreateFromMenu = async () => {
+    if (!whiteboard) return
+    const canvasX = screenToWorld(mousePosRef.current.x, stagePos.x, scale)
+    const canvasY = screenToWorld(mousePosRef.current.y, stagePos.y, scale)
+
+    try {
+      const newCard = await createCard(whiteboard.id, canvasX, canvasY)
+      setCards(prev => [...prev, newCard])
+    } catch (err) {
+      console.error('Failed to create card:', err)
+    }
+  }
+
+  const handleDuplicateFromMenu = async () => {
+    const activeCardId = useSelectionStore.getState().focusedCardId ?? useSelectionStore.getState().selectedCardId
+    if (!whiteboard || !activeCardId) return
+    const source = cards.find(c => c.id === activeCardId)
+    if (!source) return
+
+    try {
+      const newCard = await createCard(
+        whiteboard.id,
+        source.positionX + CARD_DUPLICATE_OFFSET,
+        source.positionY + CARD_DUPLICATE_OFFSET,
+        source.width,
+        source.height
+      )
+      setCards(prev => [...prev, newCard])
+      selectCardForResize(newCard.id)
+    } catch (err) {
+      console.error('Failed to duplicate card:', err)
+    }
+  }
+
+  const handleDeleteFromMenu = async () => {
+    const activeCardId = useSelectionStore.getState().focusedCardId ?? useSelectionStore.getState().selectedCardId
+    if (!whiteboard || !activeCardId) return
+
+    try {
+      await deleteCard(whiteboard.id, activeCardId)
+      setCards(prev => prev.filter(c => c.id !== activeCardId))
+      clearSelection()
+    } catch (err) {
+      console.error('Failed to delete card:', err)
+    }
+  }
+
+  const handleTogglePinFromMenu = async () => {
+    const activeCardId = useSelectionStore.getState().focusedCardId ?? useSelectionStore.getState().selectedCardId
+    if (!whiteboard || !activeCardId) return
+    const card = cards.find(c => c.id === activeCardId)
+    if (!card) return
+
+    const nextPinned = !card.isGlobalPin
+    setCards(prev => prev.map(c => c.id === activeCardId ? { ...c, isGlobalPin: nextPinned } : c))
+
+    try {
+      await updateCardPin(whiteboard.id, activeCardId, nextPinned)
+    } catch (err) {
+      console.error('Failed to update card pin state:', err)
+    }
+  }
+  // #endregion quick-menu-actions
+
+  // #region handle-double-click
+  const handleStageDoubleClick = async (e: any) => {
+    if (e.target !== e.target.getStage()) return
+    if (!whiteboard) return
+
+    const stage = e.target.getStage()
+    const pointer = stage.getPointerPosition()
+    const canvasX = screenToWorld(pointer.x, stagePos.x, scale)
+    const canvasY = screenToWorld(pointer.y, stagePos.y, scale)
+
+    try {
+      const newCard = await createCard(whiteboard.id, canvasX, canvasY)
+      setCards(prev => [...prev, newCard])
+    } catch (err) {
+      console.error('Failed to create card:', err)
+    }
+  }
+
+  // Convert a Konva pointer event to card-local coords in DESIGN_WIDTH pixels.
+  // The overlay stores/expects box.x, box.y at DESIGN_WIDTH so text scales with
+  // the card - see services/textScaling.ts.
+  const cardLocalDesignCoords = (card: Card, e: any) => {
+    const stage = e.target.getStage()
+    const pointer = stage.getPointerPosition()
+    const cardLocalX = screenToWorld(pointer.x, stagePos.x, scale) - card.positionX
+    const cardLocalY = screenToWorld(pointer.y, stagePos.y, scale) - card.positionY
+    const cardScale = card.width / DESIGN_WIDTH
+    return { cardLocalX, cardLocalY, designX: cardLocalX / cardScale, designY: cardLocalY / cardScale }
+  }
+  // #endregion handle-double-click
+
+  // #region handle-card-drag
+  const handleCardDragStart = (e: any) => {
+    isDraggingItemRef.current = true
+    e.target.getStage()?.draggable(false)
+  }
+
+  // Reported on every onDragMove so TextBoxOverlay can track the card's live
+  // position instead of the stale one in state - see handleCardDragEnd.
+  const handleCardDragMove = (card: Card, e: any) => {
+    textBoxOverlayRef.current?.setLiveOffset(card.id, e.target.x(), e.target.y())
+  }
+
+  const handleCardDragEnd = async (card: Card, e: any) => {
+    const newX = e.target.x()
+    const newY = e.target.y()
+
+    setCards(prev => prev.map(c =>
+      c.id === card.id ? { ...c, positionX: newX, positionY: newY } : c
+    ))
+    textBoxOverlayRef.current?.clearLiveOffset(card.id)
+
+    setTimeout(() => {
+      isDraggingItemRef.current = false
+      e.target.getStage()?.draggable(true)
+    }, CARD_DRAG_REENABLE_DELAY_MS)
+
+    try {
+      await updateCardPosition(whiteboard!.id, card.id, newX, newY)
+    } catch (err) {
+      console.error('Failed to save card position:', err)
+    }
+  }
+  // #endregion handle-card-drag
+
+  return {
+    handleCreateFromMenu,
+    handleDuplicateFromMenu,
+    handleDeleteFromMenu,
+    handleTogglePinFromMenu,
+    handleStageDoubleClick,
+    cardLocalDesignCoords,
+    handleCardDragStart,
+    handleCardDragMove,
+    handleCardDragEnd,
+  }
+}

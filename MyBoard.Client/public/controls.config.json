@@ -1,0 +1,35 @@
+{
+  "camera": {
+    "panUp": "w",
+    "panLeft": "a",
+    "panDown": "s",
+    "panRight": "d",
+    "zoomOut": "q",
+    "zoomIn": "e"
+  },
+  "selection": {
+    "focusEdit": "leftClick",
+    "resize": "rightClick"
+  },
+  "menu": {
+    "openQuickAccess": "space",
+    "createCard": "c",
+    "createFrame": "v",
+    "duplicateCard": "x",
+    "deleteCard": "z"
+  },
+  "debug": {
+    "toggleHitboxes": "shift+b"
+  },
+  "navigation": {
+    "dropLandmark": "f",
+    "togglePin": "g"
+  },
+  "textEditor": {
+    "enterEdit": "doubleClick",
+    "exitEdit": "escape",
+    "bold": "ctrl+b",
+    "italic": "ctrl+i",
+    "underline": "ctrl+u"
+  }
+}

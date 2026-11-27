@@ -1,0 +1,34 @@
+# Build output
+bin/
+obj/
+dist/
+dist-ssr/
+
+# Dependencies
+node_modules/
+
+# Visual Studio / editors
+.vs/
+*.user
+*.suo
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Local dev database (personal data - recreate with `dotnet ef database update`)
+*.db
+*.db-shm
+*.db-wal
+
+# Local env files (see MyBoard.Client/.env.example)
+.env
+.env.local
+*.local
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Logs / OS
+*.log
+.DS_Store
+Thumbs.db

@@ -293,6 +293,9 @@ export function WhiteboardCanvas() {
           frames={frames}
           stagePos={camera.stagePos}
           stageScale={camera.scale}
+          textTrail={cameraSettings.textTrail}
+          cameraLiveRef={camera.liveRef}
+          cameraMovedRef={camera.onMovedRef}
           blocks={contentBlocks.blocks}
           setBlocks={contentBlocks.setBlocks}
         />
@@ -327,11 +330,16 @@ export function WhiteboardCanvas() {
           />
         )}
 
-        {/* Screen-space HUD of pinned Cards - "always on top", click to fly */}
+        {/* Floating, editable windows for pinned Cards - screen-space, so they
+             stay put while the camera moves. Jump flies the camera to the real Card. */}
         <PinnedCardsHud
           cards={cards}
+          frames={frames}
           blocks={contentBlocks.blocks}
-          onFlyTo={(x, y) => camera.flyTo(x, y)}
+          container={camera.dimensions}
+          textBoxOverlayRef={textBoxOverlayRef}
+          onJumpToCard={(card) => camera.flyTo(card.positionX + card.width / 2, card.positionY + card.height / 2)}
+          onUnpin={(cardId) => cardActions.handleSetPin(cardId, false)}
         />
 
         {/* Camera-feel and canvas-appearance sliders, piggybacking on the
@@ -342,10 +350,12 @@ export function WhiteboardCanvas() {
             panSpeed={cameraSettings.panSpeed}
             zoomSpeed={cameraSettings.zoomSpeed}
             friction={cameraSettings.friction}
+            textTrail={cameraSettings.textTrail}
             backgroundLightness={canvasAppearance.backgroundLightness}
             onPanSpeedChange={cameraSettings.setPanSpeed}
             onZoomSpeedChange={cameraSettings.setZoomSpeed}
             onFrictionChange={cameraSettings.setFriction}
+            onTextTrailChange={cameraSettings.setTextTrail}
             onBackgroundLightnessChange={canvasAppearance.setBackgroundLightness}
           />
         )}

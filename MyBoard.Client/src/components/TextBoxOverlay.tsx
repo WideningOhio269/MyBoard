@@ -1,5 +1,5 @@
 // src/components/TextBoxOverlay.tsx
-import React, { forwardRef, useImperativeHandle, useRef, useState, useCallback } from 'react'
+import React, { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useCallback } from 'react'
 import {
   createBlockOnCard, createBlockOnFrame, updateBlock,
   emptyTextContent,
@@ -8,6 +8,7 @@ import type { ContentBlock, TextContent } from '../services/api/contentBlockServ
 import type { Card } from '../services/api/cardService'
 import type { Frame } from '../services/api/frameService'
 import { useSelectionStore } from '../stores/selectionStore'
+import { parentScale } from '../services/textScaling'
 import { TextBoxView } from './TextBoxView'
 
 // #region public types
@@ -16,13 +17,21 @@ export interface TextBoxOverlayHandle {
   // Called by WhiteboardCanvas on double-click. Creates (or extends) the parent's
   // text ContentBlock with a new box at (x, y) in parent-local card-design-width
   // coordinates, and enters edit mode on it.
-  createTextBoxOnCard: (card: Card, localX: number, localY: number) => Promise<void>
-  createTextBoxOnFrame: (card: Card, frame: Frame, frameLocalX: number, frameLocalY: number) => Promise<void>
+  // surfaceId says which rendering gets the live editor ('world' by default,
+  // or a pinned window's id) - see selectionStore.editingSurfaceId.
+  createTextBoxOnCard: (card: Card, localX: number, localY: number, surfaceId?: string) => Promise<void>
+  createTextBoxOnFrame: (card: Card, frame: Frame, frameLocalX: number, frameLocalY: number, surfaceId?: string) => Promise<void>
+  // The edit callbacks, exposed so pinned windows save through the exact same
+  // path (debounced PUT, empty-box cleanup) as the canvas overlay.
+  changeDoc: (blockId: string, boxId: string, doc: unknown) => void
+  endEdit: (blockId: string, boxId: string, isEmpty: boolean) => void
   // Konva drags a Card/Frame node natively without touching React state, so
   // card.positionX/Y (and therefore the text overlay's position) would only
-  // catch up once at drag end - producing a visible snap. Callers report the
-  // live node position here on every onDragMove so the overlay can track it
-  // in real time, then clear it once the real position lands in state.
+  // catch up once at drag end. Callers report the live node position here on
+  // every onDragMove; the overlay then eases the parent's text toward it
+  // (clamped inside the parent) by writing DOM transforms directly, with no
+  // React render in the way. clearLiveOffset marks the drag as released - the
+  // text keeps easing until it settles on the committed position.
   setLiveOffset: (parentId: string, worldX: number, worldY: number) => void
   clearLiveOffset: (parentId: string) => void
 }
@@ -32,6 +41,12 @@ interface Props {
   frames: Record<string, Frame[]>
   stagePos: { x: number; y: number }
   stageScale: number
+  // 0 = text locked to the dragged shape, 1 = very loose (see cameraSettings).
+  textTrail: number
+  // The camera's live position and its "I just moved" hook (from useCamera) -
+  // what lets the text follow a pan in the same frame as the canvas.
+  cameraLiveRef: React.RefObject<{ x: number; y: number; scale: number }>
+  cameraMovedRef: React.MutableRefObject<(() => void) | null>
   // Lifted into WhiteboardCanvas (via useContentBlocks) so PinnedCardsHud can
   // read the same fetched state instead of issuing a second, parallel set of
   // requests - see hooks/useContentBlocks.ts.
@@ -48,7 +63,38 @@ const DEFAULT_BOX_W = 180
 const DEFAULT_BOX_H = 60
 const SAVE_DEBOUNCE_MS = 500
 
+// Follow rate per 60fps frame at trail = 1 (the loosest setting). trail = 0
+// gives a rate of 1, i.e. the text is locked to the shape.
+const MIN_FOLLOW_RATE = 0.08
+// Below this many world px of remaining lag, a released drag counts as settled.
+const SETTLE_EPSILON = 0.05
+
 // #endregion constants
+
+// #region drag-trail types
+
+// One in-flight Card/Frame drag. shown* is where the text currently is (in the
+// dragged node's own coordinates), live* is where the Konva node is right now.
+interface DragSession {
+  id: string
+  kind: 'card' | 'frame'
+  liveX: number
+  liveY: number
+  shownX: number
+  shownY: number
+  released: boolean
+}
+
+// Per-box geometry, rebuilt every render, used to clamp the trail so a box
+// never slides outside its parent. All values are world px, parent-local.
+interface BoxGeometry {
+  relX: number
+  relY: number
+  parentW: number
+  parentH: number
+}
+
+// #endregion drag-trail types
 
 // #region helpers
 
@@ -63,14 +109,184 @@ function newId(): string {
 // #region TextBoxOverlay
 
 export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function TextBoxOverlay(
-  { cards, frames, stagePos, stageScale, blocks, setBlocks }, ref
+  { cards, frames, stagePos, stageScale, textTrail, cameraLiveRef, cameraMovedRef, blocks, setBlocks }, ref
 ) {
-  // Parent id -> live world position while that Card/Frame is being dragged.
-  // Takes priority over the (stale-until-drag-end) position from props.
-  const [liveOffsets, setLiveOffsets] = useState<Map<string, { x: number; y: number }>>(new Map())
+  // #region drag-trail
+  // Two things can displace a text box from where React last laid it out: its
+  // own Card/Frame being dragged (dragRef), and the camera panning (panRef).
+  // Both are handled the same way - the box is shifted by a DOM transform that
+  // eases toward the live position, with the trail clamped inside the box's
+  // parent, no React render involved. One shared loop runs while either is active.
+  const rootRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<DragSession | null>(null)
+  // Where the camera's text is currently shown, in stage coordinates.
+  const panRef = useRef<{ shownX: number; shownY: number } | null>(null)
+  const frameIdRef = useRef<number | null>(null)
+  const geometryRef = useRef<Map<string, BoxGeometry>>(new Map())
+
+  // Latest props for the animation loop, which outlives any single render.
+  const latestRef = useRef({ cards, frames, stageScale, stagePos, textTrail })
+  latestRef.current = { cards, frames, stageScale, stagePos, textTrail }
+
+  // The committed (React-state) position of the dragged node - what its text
+  // boxes are currently laid out against.
+  const committedPosition = (session: DragSession) => {
+    if (session.kind === 'card') {
+      const card = latestRef.current.cards.find(c => c.id === session.id)
+      return card ? { x: card.positionX, y: card.positionY } : null
+    }
+    for (const list of Object.values(latestRef.current.frames)) {
+      const frame = list.find(f => f.id === session.id)
+      if (frame) return { x: frame.positionX, y: frame.positionY }
+    }
+    return null
+  }
+
+  // Positions every text box: displaced by how far its shape and/or the camera
+  // has moved from the committed layout, minus the trail, with the trail
+  // clamped to the slack between the box and its parent's edges. Runs every
+  // animation frame and again after every React commit, so a commit never
+  // shows a one-frame jump.
+  const applyTransforms = useCallback(() => {
+    const root = rootRef.current
+    if (!root) return
+    const session = dragRef.current
+    const pan = panRef.current
+    const { stageScale: scale, stagePos: committedPan } = latestRef.current
+    const live = cameraLiveRef.current
+    // During a zoom the live and committed scales briefly disagree; a plain
+    // translation can't describe that, so the pan trail sits out until React catches up.
+    const panActive = !!pan && Math.abs(live.scale - scale) < 1e-6
+    const base = session ? committedPosition(session) : null
+
+    const items = Array.from(root.querySelectorAll<HTMLElement>('[data-box-id]')).map(el => ({
+      el,
+      geometry: geometryRef.current.get(el.dataset.boxId ?? ''),
+      width: el.offsetWidth / scale,
+      height: el.offsetHeight / scale,
+    }))
+
+    for (const { el, geometry, width, height } of items) {
+      // shift = where the box should be vs. the committed layout; lag = how far
+      // behind that it is currently allowed to trail. Both in screen px.
+      let shiftX = 0, shiftY = 0, lagX = 0, lagY = 0
+
+      if (panActive) {
+        shiftX += live.x - committedPan.x
+        shiftY += live.y - committedPan.y
+        lagX += pan!.shownX - live.x
+        lagY += pan!.shownY - live.y
+      }
+
+      const inDrag = !!session && !!base && (
+        session.kind === 'card' ? el.dataset.cardId === session.id : el.dataset.parentId === session.id
+      )
+      if (inDrag) {
+        shiftX += (session!.liveX - base!.x) * scale
+        shiftY += (session!.liveY - base!.y) * scale
+        lagX += (session!.shownX - session!.liveX) * scale
+        lagY += (session!.shownY - session!.liveY) * scale
+      }
+
+      let transform = ''
+      if (shiftX || shiftY || lagX || lagY) {
+        if (geometry) {
+          const loX = -geometry.relX * scale
+          const hiX = (geometry.parentW - geometry.relX - width) * scale
+          const loY = -geometry.relY * scale
+          const hiY = (geometry.parentH - geometry.relY - height) * scale
+          // A box already bigger than its parent has no slack: it just follows exactly.
+          lagX = hiX < loX ? 0 : Math.min(Math.max(lagX, loX), hiX)
+          lagY = hiY < loY ? 0 : Math.min(Math.max(lagY, loY), hiY)
+        }
+        transform = `translate(${shiftX + lagX}px, ${shiftY + lagY}px)`
+      }
+      if (el.style.transform !== transform) el.style.transform = transform
+    }
+  }, [cameraLiveRef])
+
+  const startLoop = useCallback(() => {
+    if (frameIdRef.current !== null) return
+    let last = performance.now()
+
+    const step = (now: number) => {
+      // Frame-rate independent ease: the follow rate is defined per 60fps frame.
+      const rate = 1 - latestRef.current.textTrail * (1 - MIN_FOLLOW_RATE)
+      const frames60 = Math.min(Math.max(now - last, 1), 50) / (1000 / 60)
+      const alpha = 1 - Math.pow(1 - rate, frames60)
+      last = now
+
+      const session = dragRef.current
+      const pan = panRef.current
+      const live = cameraLiveRef.current
+      const committedPan = latestRef.current.stagePos
+
+      if (session) {
+        session.shownX += (session.liveX - session.shownX) * alpha
+        session.shownY += (session.liveY - session.shownY) * alpha
+      }
+      if (pan) {
+        pan.shownX += (live.x - pan.shownX) * alpha
+        pan.shownY += (live.y - pan.shownY) * alpha
+      }
+      applyTransforms()
+
+      // A pan is done once the text has caught the camera AND React has
+      // committed the camera's position (until then the transform is still
+      // what holds the text in the right place).
+      const dragDone = !session || (
+        session.released &&
+        Math.abs(session.liveX - session.shownX) < SETTLE_EPSILON &&
+        Math.abs(session.liveY - session.shownY) < SETTLE_EPSILON
+      )
+      const panDone = !pan || (
+        Math.abs(live.x - pan.shownX) < SETTLE_EPSILON && Math.abs(live.y - pan.shownY) < SETTLE_EPSILON &&
+        Math.abs(live.x - committedPan.x) < SETTLE_EPSILON && Math.abs(live.y - committedPan.y) < SETTLE_EPSILON
+      )
+      if (dragDone) dragRef.current = null
+      if (panDone) panRef.current = null
+
+      if (!dragRef.current && !panRef.current) {
+        applyTransforms() // clears every transform
+        frameIdRef.current = null
+        return
+      }
+      frameIdRef.current = requestAnimationFrame(step)
+    }
+    frameIdRef.current = requestAnimationFrame(step)
+  }, [applyTransforms, cameraLiveRef])
+
+  // The camera calls this the instant it moves (see useCamera live-camera), so
+  // the text shifts in the same event/frame as the canvas redraw.
+  useLayoutEffect(() => {
+    cameraMovedRef.current = () => {
+      if (!panRef.current) {
+        const committed = latestRef.current.stagePos
+        panRef.current = { shownX: committed.x, shownY: committed.y }
+      }
+      // Trail 0 means locked to the canvas, so don't wait for the first loop tick.
+      if (latestRef.current.textTrail === 0) {
+        panRef.current.shownX = cameraLiveRef.current.x
+        panRef.current.shownY = cameraLiveRef.current.y
+      }
+      applyTransforms()
+      startLoop()
+    }
+    return () => { cameraMovedRef.current = null }
+  }, [cameraMovedRef, cameraLiveRef, applyTransforms, startLoop])
+
+  useLayoutEffect(() => {
+    applyTransforms()
+  }, [cards, frames, stageScale, stagePos, applyTransforms])
+
+  useLayoutEffect(() => () => {
+    if (frameIdRef.current !== null) cancelAnimationFrame(frameIdRef.current)
+  }, [])
+  // #endregion drag-trail
 
   const editingBlockId = useSelectionStore(s => s.editingBlockId)
   const editingBoxId = useSelectionStore(s => s.editingBoxId)
+  const editingSurfaceId = useSelectionStore(s => s.editingSurfaceId)
   const setEditing = useSelectionStore(s => s.setEditing)
   const clearEditing = useSelectionStore(s => s.clearEditing)
 
@@ -144,7 +360,9 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
 
   // Imperative API for WhiteboardCanvas.
   useImperativeHandle(ref, (): TextBoxOverlayHandle => ({
-    async createTextBoxOnCard(card, localX, localY) {
+    changeDoc: handleDocChange,
+    endEdit: handleEndEdit,
+    async createTextBoxOnCard(card, localX, localY, surfaceId) {
       const parentId = card.id
       const existing = blocks.get(parentId)
       const newBox = {
@@ -162,7 +380,7 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
             textBoxes: [...existing.content.textBoxes, newBox],
           }
           applyContent(parentId, existing.block, nextContent)
-          setEditing(parentId, existing.block.id, newBox.id)
+          setEditing(parentId, existing.block.id, newBox.id, surfaceId)
         } else {
           const nextContent: TextContent = { ...emptyTextContent(), textBoxes: [newBox] }
           const created = await createBlockOnCard(card.id, TEXT_TYPE, JSON.stringify(nextContent))
@@ -171,13 +389,13 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
             map.set(parentId, { block: created, content: nextContent })
             return map
           })
-          setEditing(parentId, created.id, newBox.id)
+          setEditing(parentId, created.id, newBox.id, surfaceId)
         }
       } catch (err) {
         console.error('Failed to create text box on card:', err)
       }
     },
-    async createTextBoxOnFrame(_card, frame, frameLocalX, frameLocalY) {
+    async createTextBoxOnFrame(_card, frame, frameLocalX, frameLocalY, surfaceId) {
       const parentId = frame.id
       const existing = blocks.get(parentId)
       const newBox = {
@@ -195,7 +413,7 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
             textBoxes: [...existing.content.textBoxes, newBox],
           }
           applyContent(parentId, existing.block, nextContent)
-          setEditing(parentId, existing.block.id, newBox.id)
+          setEditing(parentId, existing.block.id, newBox.id, surfaceId)
         } else {
           const nextContent: TextContent = { ...emptyTextContent(), textBoxes: [newBox] }
           const created = await createBlockOnFrame(frame.id, TEXT_TYPE, JSON.stringify(nextContent))
@@ -204,28 +422,40 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
             map.set(parentId, { block: created, content: nextContent })
             return map
           })
-          setEditing(parentId, created.id, newBox.id)
+          setEditing(parentId, created.id, newBox.id, surfaceId)
         }
       } catch (err) {
         console.error('Failed to create text box on frame:', err)
       }
     },
     setLiveOffset(parentId, worldX, worldY) {
-      setLiveOffsets(prev => {
-        const map = new Map(prev)
-        map.set(parentId, { x: worldX, y: worldY })
-        return map
-      })
+      let session = dragRef.current
+      if (session && session.id !== parentId) {
+        // A new drag started while the previous one was still settling.
+        dragRef.current = null
+        applyTransforms()
+        session = null
+      }
+      if (!session) {
+        const kind = latestRef.current.cards.some(c => c.id === parentId) ? 'card' : 'frame'
+        const draft: DragSession = { id: parentId, kind, liveX: worldX, liveY: worldY, shownX: worldX, shownY: worldY, released: false }
+        // The text starts exactly where it is laid out now: the committed position.
+        const base = committedPosition(draft)
+        if (base) { draft.shownX = base.x; draft.shownY = base.y }
+        session = dragRef.current = draft
+      }
+      session.liveX = worldX
+      session.liveY = worldY
+      session.released = false
+      startLoop()
     },
     clearLiveOffset(parentId) {
-      setLiveOffsets(prev => {
-        if (!prev.has(parentId)) return prev
-        const map = new Map(prev)
-        map.delete(parentId)
-        return map
-      })
+      const session = dragRef.current
+      if (!session || session.id !== parentId) return
+      session.released = true
+      startLoop()
     },
-  }), [blocks, applyContent, setEditing])
+  }), [blocks, applyContent, setEditing, handleDocChange, handleEndEdit, startLoop])
 
   // Render every text box across all cards + frames.
   const cardById = new Map<string, Card>(cards.map(c => [c.id, c]))
@@ -237,6 +467,7 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
   }
 
   const rendered: React.ReactNode[] = []
+  const geometry = new Map<string, BoxGeometry>()
 
   for (const [parentId, entry] of blocks) {
     const cardCtx = cardById.get(parentId)
@@ -244,33 +475,41 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
     if (!cardCtx && !frameCtx) continue
 
     const parentWidth = cardCtx ? cardCtx.width : frameCtx!.frame.width
+    const parentHeight = cardCtx ? cardCtx.height : frameCtx!.frame.height
+    const ownerCardId = cardCtx ? cardCtx.id : frameCtx!.card.id
 
-    // Prefer the live drag position (set on every onDragMove) over the
-    // props-derived one, which only updates once the drag commits to state.
-    // A frame's world position is its card's position plus its own local
-    // offset, so a card drag moves it too - each half is independently
-    // overridden if that specific node is the one currently being dragged.
+    // Always the committed position. While a Card/Frame is being dragged its
+    // boxes are shifted by DOM transforms (see drag-trail above), not by
+    // re-laying them out here.
     const cardWorld = cardCtx
-      ? (liveOffsets.get(cardCtx.id) ?? { x: cardCtx.positionX, y: cardCtx.positionY })
-      : (liveOffsets.get(frameCtx!.card.id) ?? { x: frameCtx!.card.positionX, y: frameCtx!.card.positionY })
+      ? { x: cardCtx.positionX, y: cardCtx.positionY }
+      : { x: frameCtx!.card.positionX, y: frameCtx!.card.positionY }
     const frameLocal = frameCtx
-      ? (liveOffsets.get(frameCtx.frame.id) ?? { x: frameCtx.frame.positionX, y: frameCtx.frame.positionY })
+      ? { x: frameCtx.frame.positionX, y: frameCtx.frame.positionY }
       : { x: 0, y: 0 }
     const parentWorldX = cardWorld.x + frameLocal.x
     const parentWorldY = cardWorld.y + frameLocal.y
 
     for (const box of entry.content.textBoxes) {
+      geometry.set(box.id, {
+        relX: box.x * parentScale(parentWidth),
+        relY: box.y * parentScale(parentWidth),
+        parentW: parentWidth,
+        parentH: parentHeight,
+      })
       rendered.push(
         <TextBoxView
           key={box.id}
           blockId={entry.block.id}
           box={box}
+          parentId={parentId}
+          cardId={ownerCardId}
           parentWorldX={parentWorldX}
           parentWorldY={parentWorldY}
           parentWidth={parentWidth}
           stagePos={stagePos}
           stageScale={stageScale}
-          isEditing={editingBlockId === entry.block.id && editingBoxId === box.id}
+          isEditing={editingBlockId === entry.block.id && editingBoxId === box.id && editingSurfaceId === 'world'}
           onStartEdit={(bid, boxId) => setEditing(parentId, bid, boxId)}
           onEndEdit={handleEndEdit}
           onDocChange={handleDocChange}
@@ -279,10 +518,13 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
     }
   }
 
+  geometryRef.current = geometry
+
   // The wrapper is pointer-events: none so unrelated stage clicks pass through
   // to Konva. Each TextBoxView flips its own pointer-events to auto.
   return (
     <div
+      ref={rootRef}
       style={{
         position: 'absolute',
         inset: 0,

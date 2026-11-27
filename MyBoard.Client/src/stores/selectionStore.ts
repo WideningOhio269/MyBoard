@@ -19,6 +19,10 @@ interface SelectionState {
   editingBlockId: string | null
   editingBoxId: string | null
   editingParentId: string | null
+  // Which rendering of the box is being edited: 'world' for the canvas overlay,
+  // or a pinned window's id. The same box can be on screen in both at once, so
+  // block + box ids alone can't say which editor should be live.
+  editingSurfaceId: string | null
 
   setFocusedCardId: (id: string | null) => void
   setSelectedCardId: (id: string | null) => void
@@ -33,7 +37,7 @@ interface SelectionState {
   selectFrameForResize: (cardId: string, frameId: string) => void
   clearSelection: () => void
 
-  setEditing: (parentId: string, blockId: string, boxId: string) => void
+  setEditing: (parentId: string, blockId: string, boxId: string, surfaceId?: string) => void
   clearEditing: () => void
 }
 // #endregion types
@@ -49,6 +53,7 @@ export const useSelectionStore = create<SelectionState>((set) => ({
   editingBlockId: null,
   editingBoxId: null,
   editingParentId: null,
+  editingSurfaceId: null,
 
   setFocusedCardId: (id) => set({ focusedCardId: id }),
   setSelectedCardId: (id) => set({ selectedCardId: id }),
@@ -99,16 +104,18 @@ export const useSelectionStore = create<SelectionState>((set) => ({
     renamingLandmarkId: null,
   }),
 
-  setEditing: (parentId, blockId, boxId) => set({
+  setEditing: (parentId, blockId, boxId, surfaceId = 'world') => set({
     editingParentId: parentId,
     editingBlockId: blockId,
     editingBoxId: boxId,
+    editingSurfaceId: surfaceId,
   }),
 
   clearEditing: () => set({
     editingParentId: null,
     editingBlockId: null,
     editingBoxId: null,
+    editingSurfaceId: null,
   }),
 }))
 // #endregion store

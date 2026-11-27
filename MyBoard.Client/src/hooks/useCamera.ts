@@ -43,10 +43,46 @@ export function useCamera(
   const containerRef = useRef<HTMLDivElement>(null)
   const observerRef = useRef<ResizeObserver | null>(null)
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 })
-  const [stagePos, setStagePos] = useState({ x: 0, y: 0 })
-  const [scale, setScale] = useState(1)
+  const [stagePos, setStagePosState] = useState({ x: 0, y: 0 })
+  const [scale, setScaleState] = useState(1)
 
   const stageRef = useRef<any>(null)
+
+  // #region live-camera
+  // The camera's true position right now, updated synchronously on every
+  // change. React state (stagePos/scale) only catches up at the next commit,
+  // and Konva only redraws on its own next frame - so the HTML text overlay,
+  // which lays out from React state, would otherwise drift a frame or more
+  // away from the canvas. The overlay reads this ref and onMovedRef instead.
+  const liveRef = useRef({ x: 0, y: 0, scale: 1 })
+  const onMovedRef = useRef<(() => void) | null>(null)
+
+  // Same signature as a React state setter, so every existing call site (WASD
+  // loop, wheel, drag, momentum coast, flyTo) goes through it unchanged.
+  const setStagePos = (update: React.SetStateAction<{ x: number; y: number }>) => {
+    const next = typeof update === 'function' ? update({ x: liveRef.current.x, y: liveRef.current.y }) : update
+    liveRef.current.x = next.x
+    liveRef.current.y = next.y
+    setStagePosState(next)
+
+    // Keep the canvas in lockstep: when the move didn't come from Konva's own
+    // stage drag, move the node and draw now rather than at the next commit
+    // plus the next animation frame.
+    const stage = stageRef.current
+    if (stage && (stage.x() !== next.x || stage.y() !== next.y)) {
+      stage.position({ x: next.x, y: next.y })
+      stage.draw()
+    }
+    onMovedRef.current?.()
+  }
+
+  const setScale = (update: React.SetStateAction<number>) => {
+    const next = typeof update === 'function' ? update(liveRef.current.scale) : update
+    liveRef.current.scale = next
+    setScaleState(next)
+    stageRef.current?.scale({ x: next, y: next })
+  }
+  // #endregion live-camera
 
   // Momentum state for mouse-drag panning - see handleStageDragMove/End below.
   const dragVelocityRef = useRef({ x: 0, y: 0 })
@@ -309,5 +345,7 @@ export function useCamera(
     handleStageDragMove,
     handleStageDragEnd,
     flyTo,
+    liveRef,
+    onMovedRef,
   }
 }

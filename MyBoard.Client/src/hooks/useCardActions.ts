@@ -78,20 +78,23 @@ export function useCardActions({
     }
   }
 
-  const handleTogglePinFromMenu = async () => {
-    const activeCardId = useSelectionStore.getState().focusedCardId ?? useSelectionStore.getState().selectedCardId
-    if (!whiteboard || !activeCardId) return
-    const card = cards.find(c => c.id === activeCardId)
-    if (!card) return
-
-    const nextPinned = !card.isGlobalPin
-    setCards(prev => prev.map(c => c.id === activeCardId ? { ...c, isGlobalPin: nextPinned } : c))
+  const handleSetPin = async (cardId: string, pinned: boolean) => {
+    if (!whiteboard) return
+    setCards(prev => prev.map(c => c.id === cardId ? { ...c, isGlobalPin: pinned } : c))
 
     try {
-      await updateCardPin(whiteboard.id, activeCardId, nextPinned)
+      await updateCardPin(whiteboard.id, cardId, pinned)
     } catch (err) {
       console.error('Failed to update card pin state:', err)
     }
+  }
+
+  const handleTogglePinFromMenu = async () => {
+    const activeCardId = useSelectionStore.getState().focusedCardId ?? useSelectionStore.getState().selectedCardId
+    if (!activeCardId) return
+    const card = cards.find(c => c.id === activeCardId)
+    if (!card) return
+    await handleSetPin(activeCardId, !card.isGlobalPin)
   }
   // #endregion quick-menu-actions
 
@@ -165,6 +168,7 @@ export function useCardActions({
     handleDuplicateFromMenu,
     handleDeleteFromMenu,
     handleTogglePinFromMenu,
+    handleSetPin,
     handleStageDoubleClick,
     cardLocalDesignCoords,
     handleCardDragStart,

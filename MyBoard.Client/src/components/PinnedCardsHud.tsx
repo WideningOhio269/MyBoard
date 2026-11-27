@@ -1,70 +1,59 @@
 // src/components/PinnedCardsHud.tsx
-import type { CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import type { Card } from '../services/api/cardService'
+import type { Frame } from '../services/api/frameService'
 import type { ContentBlock, TextContent } from '../services/api/contentBlockService'
-import { previewRenderers } from '../services/preview'
-import { Z_PINNED_HUD } from '../services/canvasConstants'
-import { CARD_FILL, CARD_BORDER_IDLE } from '../services/canvasTheme'
-
-const PREVIEW_WIDTH = 160
-const PREVIEW_GAP = 10
-const PREVIEW_MARGIN = 12
-
-const containerStyle: CSSProperties = {
-  position: 'absolute',
-  right: PREVIEW_MARGIN,
-  bottom: PREVIEW_MARGIN,
-  display: 'flex',
-  flexDirection: 'column-reverse',
-  gap: PREVIEW_GAP,
-  zIndex: Z_PINNED_HUD,
-}
+import {
+  loadPinnedWindowLayouts, savePinnedWindowLayouts, defaultLayout,
+  type PinnedWindowLayout,
+} from '../services/pinnedWindowLayout'
+import { PinnedCardWindow } from './PinnedCardWindow'
+import type { TextBoxOverlayHandle } from './TextBoxOverlay'
 
 interface PinnedCardsHudProps {
   cards: Card[]
+  frames: Record<string, Frame[]>
   blocks: Map<string, { block: ContentBlock; content: TextContent }>
-  onFlyTo: (worldX: number, worldY: number) => void
+  container: { width: number; height: number }
+  textBoxOverlayRef: React.RefObject<TextBoxOverlayHandle | null>
+  onJumpToCard: (card: Card) => void
+  onUnpin: (cardId: string) => void
 }
 
 /**
- * Screen-space HUD of "always on top" pinned Cards - the PowerToys-style
- * Always-On-Top analogue, not a map marker (that's the Landmark's job).
- * Each preview is a read-only, low-fidelity render of the Card's content via
- * the renderer seam in services/preview, not a second live editor. Clicking
- * one flies the camera to the real Card at its current world position.
+ * Hosts one floating PinnedCardWindow per pinned Card - the "always on top"
+ * analogue, kept in screen space so windows stay put while the camera moves.
+ * Window positions/widths are remembered per browser in localStorage.
  */
-export function PinnedCardsHud({ cards, blocks, onFlyTo }: PinnedCardsHudProps) {
+export function PinnedCardsHud({
+  cards, frames, blocks, container, textBoxOverlayRef, onJumpToCard, onUnpin,
+}: PinnedCardsHudProps) {
+  const [layouts, setLayouts] = useState<Record<string, PinnedWindowLayout>>(loadPinnedWindowLayouts)
+  const [frontId, setFrontId] = useState<string | null>(null)
+
+  useEffect(() => { savePinnedWindowLayouts(layouts) }, [layouts])
+
   const pinned = cards.filter(c => c.isGlobalPin)
-  if (pinned.length === 0) return null
+  if (pinned.length === 0 || container.width === 0) return null
 
   return (
-    <div style={containerStyle}>
-      {pinned.map(card => {
-        // Preserves the real Card's aspect ratio - this is a scaled-down
-        // Card, not a fixed-shape thumbnail.
-        const previewHeight = card.height * PREVIEW_WIDTH / card.width
-        const entry = blocks.get(card.id)
-
-        return (
-          <div
-            key={card.id}
-            onClick={() => onFlyTo(card.positionX + card.width / 2, card.positionY + card.height / 2)}
-            style={{
-              position: 'relative',
-              width: PREVIEW_WIDTH,
-              height: previewHeight,
-              backgroundColor: CARD_FILL,
-              border: `1px solid ${CARD_BORDER_IDLE}`,
-              borderRadius: 6,
-              overflow: 'hidden',
-              cursor: 'pointer',
-              boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
-            }}
-          >
-            {entry && previewRenderers[entry.block.contentTypeKey]?.(entry.block, { previewWidth: PREVIEW_WIDTH })}
-          </div>
-        )
-      })}
+    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
+      {pinned.map((card, index) => (
+        <PinnedCardWindow
+          key={card.id}
+          card={card}
+          frames={frames[card.id] || []}
+          blocks={blocks}
+          layout={layouts[card.id] ?? defaultLayout(index, card, container)}
+          container={container}
+          isFront={frontId === card.id}
+          textBoxOverlayRef={textBoxOverlayRef}
+          onLayoutChange={(layout) => setLayouts(prev => ({ ...prev, [card.id]: layout }))}
+          onFocus={() => setFrontId(card.id)}
+          onJumpToCard={() => onJumpToCard(card)}
+          onUnpin={() => onUnpin(card.id)}
+        />
+      ))}
     </div>
   )
 }

@@ -5,6 +5,9 @@ export interface CameraSettings {
   panSpeed: number
   zoomSpeed: number
   friction: number
+  // How softly text follows a Card/Frame being dragged: 0 = locked to the
+  // shape, 1 = very loose. The trail is always clamped inside its parent.
+  textTrail: number
 }
 // #endregion types
 
@@ -15,6 +18,7 @@ export const DEFAULT_CAMERA_SETTINGS: CameraSettings = {
   panSpeed: 8,
   zoomSpeed: 1.02,
   friction: 0.6,
+  textTrail: 0.5,
 }
 
 const STORAGE_KEY = 'myboard.cameraSettings.v1'
@@ -32,6 +36,7 @@ export function loadCameraSettings(): CameraSettings {
       panSpeed: typeof parsed.panSpeed === 'number' ? parsed.panSpeed : DEFAULT_CAMERA_SETTINGS.panSpeed,
       zoomSpeed: typeof parsed.zoomSpeed === 'number' ? parsed.zoomSpeed : DEFAULT_CAMERA_SETTINGS.zoomSpeed,
       friction: typeof parsed.friction === 'number' ? parsed.friction : DEFAULT_CAMERA_SETTINGS.friction,
+      textTrail: typeof parsed.textTrail === 'number' ? parsed.textTrail : DEFAULT_CAMERA_SETTINGS.textTrail,
     }
   } catch {
     return { ...DEFAULT_CAMERA_SETTINGS }

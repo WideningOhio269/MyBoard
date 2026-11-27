@@ -47,10 +47,12 @@ interface DebugSettingsPanelProps {
   panSpeed: number
   zoomSpeed: number
   friction: number
+  textTrail: number
   backgroundLightness: number
   onPanSpeedChange: (value: number) => void
   onZoomSpeedChange: (value: number) => void
   onFrictionChange: (value: number) => void
+  onTextTrailChange: (value: number) => void
   onBackgroundLightnessChange: (value: number) => void
 }
 
@@ -62,8 +64,8 @@ interface DebugSettingsPanelProps {
  * feature.
  */
 export function DebugSettingsPanel({
-  panSpeed, zoomSpeed, friction, backgroundLightness,
-  onPanSpeedChange, onZoomSpeedChange, onFrictionChange, onBackgroundLightnessChange,
+  panSpeed, zoomSpeed, friction, textTrail, backgroundLightness,
+  onPanSpeedChange, onZoomSpeedChange, onFrictionChange, onTextTrailChange, onBackgroundLightnessChange,
 }: DebugSettingsPanelProps) {
   return (
     <div style={panelStyle}>
@@ -113,6 +115,21 @@ export function DebugSettingsPanel({
           step={0.05}
           value={friction}
           onChange={(e) => onFrictionChange(Number(e.target.value))}
+        />
+      </div>
+
+      <div style={rowStyle}>
+        <div style={labelRowStyle}>
+          <span>Text Trail (card/frame drag)</span>
+          <span>{textTrail.toFixed(2)}</span>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={textTrail}
+          onChange={(e) => onTextTrailChange(Number(e.target.value))}
         />
       </div>
 

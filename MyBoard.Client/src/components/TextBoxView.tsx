@@ -18,6 +18,10 @@ import { TextFormattingBubble } from './TextFormattingBubble'
 interface Props {
   blockId: string
   box: TextBox
+  // Optional ids stamped on the DOM node so the overlay can find a drag
+  // group's boxes and move them imperatively (see TextBoxOverlay drag trail).
+  parentId?: string
+  cardId?: string
   parentWorldX: number
   parentWorldY: number
   parentWidth: number
@@ -32,7 +36,7 @@ interface Props {
 
 // #region TextBoxView
 export function TextBoxView({
-  blockId, box,
+  blockId, box, parentId, cardId,
   parentWorldX, parentWorldY, parentWidth,
   stagePos, stageScale,
   isEditing,
@@ -57,6 +61,18 @@ export function TextBoxView({
       onDocChange(blockId, box.id, editor.getJSON())
     },
   }, [])
+
+  // The same box can be rendered twice (canvas overlay + a pinned window), each
+  // with its own editor. Edits in one flow back through blocks state as a new
+  // box.doc, so the other, idle editor must adopt it. The live editor is
+  // skipped - it already holds the newest text and resetting it would move the caret.
+  useEffect(() => {
+    if (!editor || isEditing) return
+    const next = (box.doc as any) ?? { type: 'doc', content: [{ type: 'paragraph' }] }
+    if (JSON.stringify(editor.getJSON()) !== JSON.stringify(next)) {
+      editor.commands.setContent(next, { emitUpdate: false })
+    }
+  }, [editor, isEditing, box.doc])
 
   // Toggle editability when isEditing flips. Autofocus at doc end on entry.
   useEffect(() => {
@@ -154,6 +170,9 @@ export function TextBoxView({
   return (
     <div
       ref={containerRef}
+      data-box-id={box.id}
+      data-parent-id={parentId}
+      data-card-id={cardId}
       style={style}
       onDoubleClick={(e) => {
         e.stopPropagation()

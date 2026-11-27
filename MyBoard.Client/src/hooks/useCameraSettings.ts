@@ -34,12 +34,22 @@ export function useCameraSettings() {
     })
   }
 
+  const setTextTrail = (textTrail: number) => {
+    setSettings(prev => {
+      const next = { ...prev, textTrail }
+      saveCameraSettings(next)
+      return next
+    })
+  }
+
   return {
     panSpeed: settings.panSpeed,
     zoomSpeed: settings.zoomSpeed,
     friction: settings.friction,
+    textTrail: settings.textTrail,
     setPanSpeed,
     setZoomSpeed,
     setFriction,
+    setTextTrail,
   }
 }

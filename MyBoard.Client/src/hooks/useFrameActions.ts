@@ -71,6 +71,9 @@ export function useFrameActions({
   // the frame's live position instead of the stale one in state - see
   // handleFrameDragEnd.
   const handleFrameDragMove = (card: Card, frame: Frame, e: any) => {
+    // Without this the event bubbles to the parent Card's onDragMove, which
+    // would report this Frame's local coordinates as the Card's position.
+    e.cancelBubble = true
     textBoxOverlayRef.current?.setLiveOffset(frame.id, e.target.x(), e.target.y())
   }
 

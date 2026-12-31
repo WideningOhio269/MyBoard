@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel.DataAnnotations;
 
 namespace MyBoard.Api.Dtos
 {
@@ -8,6 +9,15 @@ namespace MyBoard.Api.Dtos
         public bool IsGlobalPin { get; set; }
     }
     // #endregion UpdateCardPinDto
+
+    // #region UpdateCardNameDto
+    public class UpdateCardNameDto
+    {
+        // An empty name is valid: it returns the Card to its default label.
+        [Required(AllowEmptyStrings = true)]
+        public string Name { get; set; } = string.Empty;
+    }
+    // #endregion UpdateCardNameDto
 
     // #region DuplicateCardDto
     public class DuplicateCardDto
@@ -22,6 +32,7 @@ namespace MyBoard.Api.Dtos
     {
         public Guid Id { get; set; }
         public Guid WhiteboardId { get; set; }
+        public string Name { get; set; } = string.Empty;
         public double PositionX { get; set; }
         public double PositionY { get; set; }
         public double Width { get; set; }

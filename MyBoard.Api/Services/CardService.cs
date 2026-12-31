@@ -13,6 +13,7 @@ namespace MyBoard.Api.Services
     public interface ICardService
     {
         Task<CardResponseDto?> UpdateGlobalPinAsync(Guid whiteboardId, Guid cardId, UpdateCardPinDto dto);
+        Task<CardResponseDto?> UpdateNameAsync(Guid whiteboardId, Guid cardId, UpdateCardNameDto dto);
         Task<CardResponseDto?> DuplicateAsync(Guid whiteboardId, Guid cardId, DuplicateCardDto dto);
     }
     // #endregion ICardService
@@ -42,6 +43,21 @@ namespace MyBoard.Api.Services
         }
         // #endregion UpdateGlobalPin
 
+        // #region UpdateName
+        public async Task<CardResponseDto?> UpdateNameAsync(Guid whiteboardId, Guid cardId, UpdateCardNameDto dto)
+        {
+            var card = await _context.Cards
+                .FirstOrDefaultAsync(c => c.Id == cardId && c.WhiteboardId == whiteboardId);
+            if (card is null) return null;
+
+            card.Name = dto.Name.Trim();
+            card.UpdatedAt = DateTime.UtcNow;
+
+            await _context.SaveChangesAsync();
+            return MapToDto(card);
+        }
+        // #endregion UpdateName
+
         // #region Duplicate
         // Copies a Card with its Frames and every ContentBlock, whatever its type:
         // ContentJson stays opaque, so plugin content is copied too. One
@@ -70,6 +86,7 @@ namespace MyBoard.Api.Services
             {
                 Id = Guid.NewGuid(),
                 WhiteboardId = whiteboardId,
+                Name = source.Name,
                 PositionX = dto.PositionX,
                 PositionY = dto.PositionY,
                 Width = source.Width,
@@ -105,6 +122,7 @@ namespace MyBoard.Api.Services
             {
                 Id = card.Id,
                 WhiteboardId = card.WhiteboardId,
+                Name = card.Name,
                 PositionX = card.PositionX,
                 PositionY = card.PositionY,
                 Width = card.Width,

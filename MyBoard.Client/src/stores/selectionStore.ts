@@ -2,12 +2,17 @@
 import { create } from 'zustand'
 
 // #region types
+// Where a rename input is showing: over the item itself, or in the navigation bar.
+export type RenameSurface = 'canvas' | 'breadcrumb'
+
 interface SelectionState {
   focusedCardId: string | null
   selectedCardId: string | null
   focusedFrameId: string | null
   selectedFrameId: string | null
+  renamingCardId: string | null
   renamingFrameId: string | null
+  renamingSurface: RenameSurface
   renamingLandmarkId: string | null
 
   // Editing = a specific text box inside a ContentBlock is receiving keystrokes.
@@ -28,7 +33,8 @@ interface SelectionState {
   setSelectedCardId: (id: string | null) => void
   setFocusedFrameId: (id: string | null) => void
   setSelectedFrameId: (id: string | null) => void
-  setRenamingFrameId: (id: string | null) => void
+  setRenamingCardId: (id: string | null, surface?: RenameSurface) => void
+  setRenamingFrameId: (id: string | null, surface?: RenameSurface) => void
   setRenamingLandmarkId: (id: string | null) => void
 
   focusCard: (cardId: string) => void
@@ -48,7 +54,9 @@ export const useSelectionStore = create<SelectionState>((set) => ({
   selectedCardId: null,
   focusedFrameId: null,
   selectedFrameId: null,
+  renamingCardId: null,
   renamingFrameId: null,
+  renamingSurface: 'canvas',
   renamingLandmarkId: null,
   editingBlockId: null,
   editingBoxId: null,
@@ -59,7 +67,8 @@ export const useSelectionStore = create<SelectionState>((set) => ({
   setSelectedCardId: (id) => set({ selectedCardId: id }),
   setFocusedFrameId: (id) => set({ focusedFrameId: id }),
   setSelectedFrameId: (id) => set({ selectedFrameId: id }),
-  setRenamingFrameId: (id) => set({ renamingFrameId: id }),
+  setRenamingCardId: (id, surface = 'canvas') => set({ renamingCardId: id, renamingSurface: surface }),
+  setRenamingFrameId: (id, surface = 'canvas') => set({ renamingFrameId: id, renamingSurface: surface }),
   setRenamingLandmarkId: (id) => set({ renamingLandmarkId: id }),
 
   // Card left-click: focus this card, clear everything else
@@ -68,6 +77,7 @@ export const useSelectionStore = create<SelectionState>((set) => ({
     selectedCardId: null,
     focusedFrameId: null,
     selectedFrameId: null,
+    renamingCardId: null,
     renamingFrameId: null,
   }),
 
@@ -75,6 +85,7 @@ export const useSelectionStore = create<SelectionState>((set) => ({
   selectCardForResize: (cardId) => set({
     selectedCardId: cardId,
     focusedCardId: null,
+    focusedFrameId: null,
     selectedFrameId: null,
   }),
 
@@ -100,6 +111,7 @@ export const useSelectionStore = create<SelectionState>((set) => ({
     selectedCardId: null,
     focusedFrameId: null,
     selectedFrameId: null,
+    renamingCardId: null,
     renamingFrameId: null,
     renamingLandmarkId: null,
   }),

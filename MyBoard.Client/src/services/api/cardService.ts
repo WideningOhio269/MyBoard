@@ -10,6 +10,8 @@ const BASE_URL = import.meta.env.VITE_API_BASE_URL
 export interface Card {
   id: string
   whiteboardId: string
+  // Empty until the Card is renamed - display it through getCardLabel.
+  name: string
   positionX: number
   positionY: number
   width: number
@@ -19,6 +21,13 @@ export interface Card {
   createdAt: string
   updatedAt: string
 }
+
+// #region getCardLabel
+// An unnamed Card is shown by its place in the list, e.g. "Card 1".
+export function getCardLabel(card: Card, cards: Card[]): string {
+  return card.name || `Card ${cards.indexOf(card) + 1}`
+}
+// #endregion getCardLabel
 
 // #region getCards
 export async function getCards(whiteboardId: string): Promise<Card[]> {
@@ -96,6 +105,17 @@ export async function updateCardPin(whiteboardId: string, cardId: string, isGlob
   if (!response.ok) throw new Error('Failed to update card pin state')
 }
 // #endregion updateCardPin
+
+// #region updateCardName
+export async function updateCardName(whiteboardId: string, cardId: string, name: string): Promise<void> {
+  const response = await fetch(`${BASE_URL}/api/whiteboards/${whiteboardId}/cards/${cardId}/name`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+  if (!response.ok) throw new Error('Failed to update card name')
+}
+// #endregion updateCardName
 
 // #region deleteCard
 export async function deleteCard(whiteboardId: string, cardId: string): Promise<void> {

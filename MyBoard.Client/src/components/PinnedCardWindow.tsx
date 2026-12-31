@@ -189,8 +189,8 @@ export function PinnedCardWindow({
           touchAction: 'none',
         }}
       >
-        <span>Pinned Card</span>
-        <span style={{ display: 'flex', gap: 2 }}>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{card.name || 'Pinned Card'}</span>
+        <span style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
           <button style={titleButtonStyle} title="Jump to this Card" onClick={onJumpToCard}>⌖</button>
           <button style={titleButtonStyle} title="Unpin" onClick={onUnpin}>✕</button>
         </span>

@@ -11,6 +11,22 @@ import type { Landmark } from '../services/api/landmarkService'
 
 const DEFAULT_WHITEBOARD_NAME = 'My Whiteboard'
 
+// Shared across mounts: StrictMode runs effects twice in dev, and two
+// simultaneous "none exist, create one" passes would use up both Whiteboards.
+let activeBoardRequest: Promise<Whiteboard> | null = null
+
+function loadActiveBoard(): Promise<Whiteboard> {
+  activeBoardRequest ??= getWhiteboards()
+    .then(boards => boards.length > 0
+      ? boards.find(b => b.name.trim() !== '') ?? boards[0]
+      : createWhiteboard(DEFAULT_WHITEBOARD_NAME))
+    .catch(err => {
+      activeBoardRequest = null
+      throw err
+    })
+  return activeBoardRequest
+}
+
 /**
  * Loads (or auto-creates) the active Whiteboard along with its Cards, their
  * Frames, and its Landmarks on mount. Exposes setCards/setFrames/setLandmarks
@@ -29,14 +45,7 @@ export function useWhiteboardData() {
   useEffect(() => {
     async function loadWhiteboard() {
       try {
-        const boards = await getWhiteboards()
-        let activeBoard: Whiteboard
-
-        if (boards.length > 0) {
-          activeBoard = boards.find(b => b.name.trim() !== '') ?? boards[0]
-        } else {
-          activeBoard = await createWhiteboard(DEFAULT_WHITEBOARD_NAME)
-        }
+        const activeBoard = await loadActiveBoard()
 
         setWhiteboard(activeBoard)
 
@@ -51,7 +60,7 @@ export function useWhiteboardData() {
 
         const existingLandmarks = await getLandmarks(activeBoard.id)
         setLandmarks(existingLandmarks)
-      } catch (err) {
+      } catch {
         setError('Could not connect to the MyBoard backend. Is the API running?')
       } finally {
         setLoading(false)

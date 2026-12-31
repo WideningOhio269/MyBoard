@@ -1,5 +1,5 @@
 // src/hooks/useResizeCascade.ts
-import { updateCardSize } from '../services/api/cardService'
+import { updateCardPosition, updateCardSize } from '../services/api/cardService'
 import type { Card } from '../services/api/cardService'
 import { updateFramePosition, updateFrameSize } from '../services/api/frameService'
 import type { Frame } from '../services/api/frameService'
@@ -30,8 +30,12 @@ export function useResizeCascade({ whiteboard, frames, setFrames, setCards }: Us
     node.scaleX(1)
     node.scaleY(1)
 
+    // Dragging a top or left handle moves the Card as well as resizing it.
+    const newX = node.x()
+    const newY = node.y()
+
     setCards(prev => prev.map(c =>
-      c.id === card.id ? { ...c, width: newWidth, height: newHeight } : c
+      c.id === card.id ? { ...c, positionX: newX, positionY: newY, width: newWidth, height: newHeight } : c
     ))
 
     // Pull any child frames back inside the card's new bounds. Frames never
@@ -73,6 +77,7 @@ export function useResizeCascade({ whiteboard, frames, setFrames, setCards }: Us
 
     try {
       await updateCardSize(whiteboard!.id, card.id, newWidth, newHeight)
+      await updateCardPosition(whiteboard!.id, card.id, newX, newY)
       for (const f of changedFrames) {
         await updateFramePosition(card.id, f.id, f.positionX, f.positionY)
         if (f.sizeChanged) {

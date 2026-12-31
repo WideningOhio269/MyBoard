@@ -1,6 +1,6 @@
 // src/hooks/useLandmarkActions.ts
 import { useState } from 'react'
-import { createLandmark, updateLandmarkName, updateLandmarkPosition } from '../services/api/landmarkService'
+import { createLandmark, deleteLandmark, updateLandmarkName, updateLandmarkPosition } from '../services/api/landmarkService'
 import type { Landmark } from '../services/api/landmarkService'
 import type { Whiteboard } from '../services/api/whiteboardService'
 import { screenToWorld } from '../services/coordinates'
@@ -75,6 +75,20 @@ export function useLandmarkActions({
   const handleRenameCancel = () => setRenamingLandmarkId(null)
   // #endregion rename-landmark
 
+  // #region delete-landmark
+  const handleLandmarkDelete = async (landmark: Landmark) => {
+    if (!whiteboard) return
+    if (!window.confirm(`Delete the Landmark "${landmark.name}"? This cannot be undone.`)) return
+
+    try {
+      await deleteLandmark(whiteboard.id, landmark.id)
+      setLandmarks(prev => prev.filter(l => l.id !== landmark.id))
+    } catch (err) {
+      console.error('Failed to delete landmark:', err)
+    }
+  }
+  // #endregion delete-landmark
+
   // #region drag-landmark
   const handleLandmarkDragStart = (e: any) => {
     isDraggingItemRef.current = true
@@ -105,6 +119,7 @@ export function useLandmarkActions({
     renamingLandmarkId, renameValue, setRenameValue,
     handleDropLandmark,
     handleLandmarkDblClick,
+    handleLandmarkDelete,
     handleRenameCommit,
     handleRenameCancel,
     handleLandmarkDragStart,

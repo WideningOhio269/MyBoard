@@ -23,14 +23,13 @@ const VELOCITY_SMOOTHING = 0.5
  * `controls` may be null while keybindings are still loading - the movement
  * loop simply idles until it arrives.
  *
- * `pressedKeysRef` and `mousePosRef` are owned by the caller (shared with
+ * `pressedKeysRef` is owned by the caller (shared with
  * useKeyboardControls) rather than created here, so the two hooks can be
  * composed in either order without a circular dependency.
  */
 export function useCamera(
   controls: ControlsConfig | null,
   pressedKeysRef: React.RefObject<Set<string>>,
-  mousePosRef: React.RefObject<{ x: number; y: number }>,
   panSpeed: number,
   zoomSpeed: number,
   friction: number,

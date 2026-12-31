@@ -154,9 +154,14 @@ export function useKeyboardControls({
       }
     }
 
+    // A key released while another window has focus never sends keyup.
+    const handleBlur = () => pressedKeysRef.current.clear()
+
+    window.addEventListener('blur', handleBlur)
     window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('keyup', handleKeyUp)
     return () => {
+      window.removeEventListener('blur', handleBlur)
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('keyup', handleKeyUp)
     }

@@ -13,6 +13,9 @@ public class Card
     public Guid Id { get; set; }
     public Guid WhiteboardId { get; set; }
 
+    // Empty means the Card has never been named; the frontend shows a default label.
+    public string Name { get; set; } = string.Empty;
+
     // Position and size on the infinite canvas
     public double PositionX { get; set; }
     public double PositionY { get; set; }

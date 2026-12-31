@@ -7,6 +7,10 @@
 export const CARD_MIN_WIDTH = 120
 export const CARD_MIN_HEIGHT = 80
 
+// Strip along a Card's top edge that shows its name; clicking it renames a selected Card.
+export const CARD_TITLE_BAR_HEIGHT = 30
+export const CARD_TITLE_INSET = 12
+
 export const COLLAPSED_FRAME_WIDTH = 110
 export const COLLAPSED_FRAME_HEIGHT = 26
 
@@ -15,6 +19,8 @@ export const FRAME_TITLE_BAR_HEIGHT = 22
 export const DEFAULT_FRAME_WIDTH = 120
 export const DEFAULT_FRAME_HEIGHT = 80
 export const DEFAULT_FRAME_OFFSET = 10
+// New Frames start below the Card's name instead of covering it.
+export const DEFAULT_FRAME_OFFSET_Y = CARD_TITLE_BAR_HEIGHT
 
 export const CARD_DUPLICATE_OFFSET = 24
 

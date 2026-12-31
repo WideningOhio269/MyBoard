@@ -13,7 +13,8 @@ It is also built as an **engine with a plugin architecture**, in the spirit of g
 ## What works today (prototype)
 
 - Infinite canvas with smooth pan and zoom (mouse drag, scroll wheel, WASD / Q-E)
-- **Cards**: create, drag, resize, duplicate and delete, with auto-save
+- **Cards**: create, rename, drag, resize, duplicate and delete, with auto-save
+- **Renaming**: right-click a Card and click its title, or click a Card or Frame name in the top bar. Enter saves, Escape cancels
 - **Frames**: fixed-size workspaces nested inside a Card, collapsible
 - **Rich text boxes** (TipTap): bold, italic, underline, highlights, lists
 - **Landmarks**: named points you drop on the canvas that stay the same size at every zoom level

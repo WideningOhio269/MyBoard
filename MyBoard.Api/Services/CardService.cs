@@ -13,6 +13,7 @@ namespace MyBoard.Api.Services
     public interface ICardService
     {
         Task<CardResponseDto?> UpdateGlobalPinAsync(Guid whiteboardId, Guid cardId, UpdateCardPinDto dto);
+        Task<CardResponseDto?> DuplicateAsync(Guid whiteboardId, Guid cardId, DuplicateCardDto dto);
     }
     // #endregion ICardService
 
@@ -40,6 +41,62 @@ namespace MyBoard.Api.Services
             return MapToDto(card);
         }
         // #endregion UpdateGlobalPin
+
+        // #region Duplicate
+        // Copies a Card with its Frames and every ContentBlock, whatever its type:
+        // ContentJson stays opaque, so plugin content is copied too. One
+        // SaveChanges call, so a copy is never left half-made.
+        public async Task<CardResponseDto?> DuplicateAsync(Guid whiteboardId, Guid cardId, DuplicateCardDto dto)
+        {
+            var source = await _context.Cards
+                .AsNoTracking()
+                .Include(c => c.ContentBlocks)
+                .Include(c => c.Frames).ThenInclude(f => f.ContentBlocks)
+                .FirstOrDefaultAsync(c => c.Id == cardId && c.WhiteboardId == whiteboardId);
+            if (source is null) return null;
+
+            var now = DateTime.UtcNow;
+            ContentBlock CopyBlock(ContentBlock block) => new()
+            {
+                Id = Guid.NewGuid(),
+                ContentTypeKey = block.ContentTypeKey,
+                ContentJson = block.ContentJson,
+                SortOrder = block.SortOrder,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+
+            var copy = new Card
+            {
+                Id = Guid.NewGuid(),
+                WhiteboardId = whiteboardId,
+                PositionX = dto.PositionX,
+                PositionY = dto.PositionY,
+                Width = source.Width,
+                Height = source.Height,
+                CreatedAt = now,
+                UpdatedAt = now,
+                ContentBlocks = source.ContentBlocks.Select(CopyBlock).ToList(),
+                Frames = source.Frames.Select(f => new Frame
+                {
+                    Id = Guid.NewGuid(),
+                    Name = f.Name,
+                    PositionX = f.PositionX,
+                    PositionY = f.PositionY,
+                    Width = f.Width,
+                    Height = f.Height,
+                    IsCollapsed = f.IsCollapsed,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                    ContentBlocks = f.ContentBlocks.Select(CopyBlock).ToList(),
+                }).ToList(),
+            };
+
+            _context.Cards.Add(copy);
+            await _context.SaveChangesAsync();
+            return MapToDto(copy);
+        }
+        // #endregion Duplicate
 
         // #region MapToDto
         private static CardResponseDto MapToDto(Card card)

@@ -1,5 +1,5 @@
 // src/components/PinnedCardWindow.tsx
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Card } from '../services/api/cardService'
 import type { Frame } from '../services/api/frameService'
 import type { ContentBlock, TextContent } from '../services/api/contentBlockService'
@@ -61,6 +61,13 @@ export function PinnedCardWindow({
   const editingBoxId = useSelectionStore(s => s.editingBoxId)
   const editingSurfaceId = useSelectionStore(s => s.editingSurfaceId)
   const setEditing = useSelectionStore(s => s.setEditing)
+
+  // Closing the window (unpin) mid-edit must not leave the app stuck in edit
+  // mode, which would keep every keyboard shortcut switched off.
+  useEffect(() => () => {
+    const { editingSurfaceId, clearEditing } = useSelectionStore.getState()
+    if (editingSurfaceId === surfaceId) clearEditing()
+  }, [surfaceId])
 
   // Window-pixels per Card-pixel. Every Card-local measurement is multiplied by this.
   const k = layout.width / card.width
@@ -194,7 +201,7 @@ export function PinnedCardWindow({
         style={{ position: 'relative', width: layout.width, height: contentHeight, overflow: 'hidden' }}
       >
         {renderBoxes(blocks.get(card.id), 0, 0, layout.width, card.id)}
-        {frames.map(frame =>
+        {frames.filter(frame => !frame.isCollapsed).map(frame =>
           renderBoxes(blocks.get(frame.id), frame.positionX * k, frame.positionY * k, frame.width * k, frame.id)
         )}
       </div>

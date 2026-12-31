@@ -1,7 +1,7 @@
 // src/hooks/useFrameActions.ts
 import { useState } from 'react'
 import {
-  createFrame, updateFramePosition, updateFrameSize, updateFrameName, updateFrameCollapsed,
+  createFrame, deleteFrame, updateFramePosition, updateFrameSize, updateFrameName, updateFrameCollapsed,
 } from '../services/api/frameService'
 import type { Frame } from '../services/api/frameService'
 import type { Card } from '../services/api/cardService'
@@ -50,6 +50,7 @@ export function useFrameActions({
   const handleFrameDblClick = (card: Card, frame: Frame, e: any) => {
     e.cancelBubble = true
     if (!textBoxOverlayRef.current) return
+    if (textBoxOverlayRef.current.editBoxAt(e.evt.clientX, e.evt.clientY, card.id)) return
     const { frameLocalY, designX, designY } = frameLocalDesignCoords(card, frame, e)
     if (frameLocalY < FRAME_TITLE_BAR_HEIGHT) {
       setRenamingFrameId(frame.id)
@@ -70,7 +71,7 @@ export function useFrameActions({
   // Reported on every onDragMove (after clamping) so TextBoxOverlay can track
   // the frame's live position instead of the stale one in state - see
   // handleFrameDragEnd.
-  const handleFrameDragMove = (card: Card, frame: Frame, e: any) => {
+  const handleFrameDragMove = (_card: Card, frame: Frame, e: any) => {
     // Without this the event bubbles to the parent Card's onDragMove, which
     // would report this Frame's local coordinates as the Card's position.
     e.cancelBubble = true
@@ -171,6 +172,26 @@ export function useFrameActions({
   }
   // #endregion handle-frame-collapse
 
+  // #region handle-delete-frame
+  // Deletes the focused or selected Frame. Returns false if there is none, so
+  // the caller can fall back to deleting the Card.
+  const handleDeleteActiveFrame = () => {
+    const { focusedFrameId, selectedFrameId, clearSelection } = useSelectionStore.getState()
+    const frameId = selectedFrameId ?? focusedFrameId
+    const frame = Object.values(frames).flat().find(f => f.id === frameId)
+    if (!frame) return false
+    if (!window.confirm(`Delete the Frame "${frame.name}" and everything in it? This cannot be undone.`)) return true
+
+    deleteFrame(frame.cardId, frame.id)
+      .then(() => {
+        setFrames(prev => ({ ...prev, [frame.cardId]: (prev[frame.cardId] || []).filter(f => f.id !== frame.id) }))
+        clearSelection()
+      })
+      .catch(err => console.error('Failed to delete frame:', err))
+    return true
+  }
+  // #endregion handle-delete-frame
+
   // #region handle-create-frame
   const handleCreateFrameFromMenu = async () => {
     const activeCardId = useSelectionStore.getState().focusedCardId ?? useSelectionStore.getState().selectedCardId
@@ -233,6 +254,7 @@ export function useFrameActions({
     handleFrameResizeEnd,
     handleFrameCollapseToggle,
     handleCreateFrameFromMenu,
+    handleDeleteActiveFrame,
     handleFrameRenameCommit,
   }
 }

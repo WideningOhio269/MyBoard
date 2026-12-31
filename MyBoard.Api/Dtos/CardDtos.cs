@@ -9,6 +9,14 @@ namespace MyBoard.Api.Dtos
     }
     // #endregion UpdateCardPinDto
 
+    // #region DuplicateCardDto
+    public class DuplicateCardDto
+    {
+        public double PositionX { get; set; }
+        public double PositionY { get; set; }
+    }
+    // #endregion DuplicateCardDto
+
     // #region CardResponseDto
     public class CardResponseDto
     {

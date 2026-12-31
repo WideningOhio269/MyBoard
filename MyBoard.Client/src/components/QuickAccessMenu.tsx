@@ -42,6 +42,7 @@ export function QuickAccessMenu({
   pos, controls, onCreateCard, onCreateFrame, onDuplicateCard, onDeleteCard, onDropLandmark, onTogglePin,
 }: QuickAccessMenuProps) {
   const activeCardId = useSelectionStore(s => s.focusedCardId ?? s.selectedCardId)
+  const hasActiveFrame = useSelectionStore(s => (s.selectedFrameId ?? s.focusedFrameId) !== null)
 
   return (
     <div style={{
@@ -84,7 +85,7 @@ export function QuickAccessMenu({
         style={{ ...menuItemStyle, opacity: activeCardId ? 1 : 0.4, cursor: activeCardId ? 'pointer' : 'default' }}
         onClick={activeCardId ? onDeleteCard : undefined}
       >
-        Delete Card
+        {hasActiveFrame ? 'Delete Frame' : 'Delete Card'}
         <span style={menuKeyStyle}>{controls.menu.deleteCard.toUpperCase()}</span>
       </div>
       <div style={{ ...menuItemStyle, cursor: 'pointer' }} onClick={onDropLandmark}>

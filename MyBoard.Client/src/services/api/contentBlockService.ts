@@ -111,11 +111,12 @@ export async function createBlockOnFrame(
 // #endregion createBlockOnFrame
 
 // #region updateBlock
-export async function updateBlock(blockId: string, contentJson: string): Promise<ContentBlock> {
+export async function updateBlock(blockId: string, contentJson: string, options: { keepalive?: boolean } = {}): Promise<ContentBlock> {
   const response = await fetch(`${BASE_URL}/api/content-blocks/${blockId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ contentJson }),
+    keepalive: options.keepalive,
   })
   if (!response.ok) throw new Error('Failed to update content block')
   return response.json()

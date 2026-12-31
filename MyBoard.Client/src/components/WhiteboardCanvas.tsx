@@ -1,5 +1,5 @@
 // src/components/WhiteboardCanvas.tsx
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Stage, Layer, Transformer } from 'react-konva'
 import type { Card } from '../services/api/cardService'
 import { FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from '../services/frameGeometry'
@@ -15,6 +15,8 @@ import { useFrameActions } from '../hooks/useFrameActions'
 import { useLandmarkActions } from '../hooks/useLandmarkActions'
 import { useContentBlocks } from '../hooks/useContentBlocks'
 import { useResizeCascade } from '../hooks/useResizeCascade'
+import { hasFailedSaves, subscribeToSaves } from '../services/textSaveQueue'
+import { Z_PINNED_HUD } from '../services/canvasConstants'
 import { BreadcrumbBar } from './BreadcrumbBar'
 import { CanvasGrid } from './CanvasGrid'
 import { CardLayer } from './CardLayer'
@@ -37,6 +39,7 @@ export function WhiteboardCanvas() {
   const { whiteboard, cards, setCards, frames, setFrames, landmarks, setLandmarks, loading, error } = useWhiteboardData()
 
   const [debugMode, setDebugMode] = useState(false)
+  const saveFailed = useSyncExternalStore(subscribeToSaves, hasFailedSaves)
   const [quickMenuOpen, setQuickMenuOpen] = useState(false)
   const [quickMenuPos, setQuickMenuPos] = useState({ x: 0, y: 0 })
 
@@ -81,13 +84,13 @@ export function WhiteboardCanvas() {
   const cameraSettings = useCameraSettings()
   const canvasAppearance = useCanvasAppearance()
   const camera = useCamera(
-    controls, pressedKeysRef, mousePosRef,
+    controls, pressedKeysRef,
     cameraSettings.panSpeed, cameraSettings.zoomSpeed, cameraSettings.friction,
     isDraggingItemRef
   )
 
   const cardActions = useCardActions({
-    whiteboard, cards, setCards,
+    whiteboard, cards, setCards, setFrames,
     stagePos: camera.stagePos, scale: camera.scale,
     mousePosRef, isDraggingItemRef, textBoxOverlayRef,
   })
@@ -108,11 +111,16 @@ export function WhiteboardCanvas() {
 
   const { handleCardResizeEnd } = useResizeCascade({ whiteboard, frames, setFrames, setCards })
 
+  // Delete acts on the innermost thing: a Frame if one is active, otherwise the Card.
+  const handleDeleteActive = () => {
+    if (!frameActions.handleDeleteActiveFrame()) cardActions.handleDeleteFromMenu()
+  }
+
   menuActionsRef.current = {
     createCard: cardActions.handleCreateFromMenu,
     createFrame: frameActions.handleCreateFrameFromMenu,
     duplicateCard: cardActions.handleDuplicateFromMenu,
-    deleteCard: cardActions.handleDeleteFromMenu,
+    deleteCard: handleDeleteActive,
     dropLandmark: landmarkActions.handleDropLandmark,
     togglePin: cardActions.handleTogglePinFromMenu,
   }
@@ -124,6 +132,7 @@ export function WhiteboardCanvas() {
   const handleCardDblClick = (card: Card, e: any) => {
     e.cancelBubble = true
     if (!textBoxOverlayRef.current) return
+    if (textBoxOverlayRef.current.editBoxAt(e.evt.clientX, e.evt.clientY, card.id)) return
     const { cardLocalX, cardLocalY, designX, designY } = cardActions.cardLocalDesignCoords(card, e)
 
     const cardFrames = frames[card.id] || []
@@ -278,6 +287,7 @@ export function WhiteboardCanvas() {
                 onDragStart={landmarkActions.handleLandmarkDragStart}
                 onDragEnd={landmarkActions.handleLandmarkDragEnd}
                 onDblClick={landmarkActions.handleLandmarkDblClick}
+                onDelete={landmarkActions.handleLandmarkDelete}
               />
             </Layer>
           </Stage>
@@ -299,6 +309,16 @@ export function WhiteboardCanvas() {
           blocks={contentBlocks.blocks}
           setBlocks={contentBlocks.setBlocks}
         />
+
+        {saveFailed && (
+          <div role="alert" style={{
+            position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: Z_PINNED_HUD + 2,
+            padding: '6px 12px', borderRadius: 6, fontSize: 12,
+            background: 'var(--color-surface)', border: '1px solid var(--color-accent)', color: 'var(--color-text)',
+          }}>
+            Text not saved. Retrying - keep this page open.
+          </div>
+        )}
 
         {/* Inline rename input overlay for Frames */}
         {renamingFrameId && (
@@ -368,7 +388,7 @@ export function WhiteboardCanvas() {
             onCreateCard={cardActions.handleCreateFromMenu}
             onCreateFrame={frameActions.handleCreateFrameFromMenu}
             onDuplicateCard={cardActions.handleDuplicateFromMenu}
-            onDeleteCard={cardActions.handleDeleteFromMenu}
+            onDeleteCard={handleDeleteActive}
             onDropLandmark={landmarkActions.handleDropLandmark}
             onTogglePin={cardActions.handleTogglePinFromMenu}
           />

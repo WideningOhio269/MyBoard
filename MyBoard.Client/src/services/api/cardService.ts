@@ -51,6 +51,19 @@ export async function createCard(
 }
 // #endregion createCard
 
+// #region duplicateCard
+// Copies a Card with its Frames and content to the given position.
+export async function duplicateCard(whiteboardId: string, cardId: string, positionX: number, positionY: number): Promise<Card> {
+  const response = await fetch(`${BASE_URL}/api/whiteboards/${whiteboardId}/cards/${cardId}/duplicate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ positionX, positionY }),
+  })
+  if (!response.ok) throw new Error('Failed to duplicate card')
+  return response.json()
+}
+// #endregion duplicateCard
+
 // #region updateCardPosition
 export async function updateCardPosition(whiteboardId: string, cardId: string, positionX: number, positionY: number): Promise<void> {
   const response = await fetch(`${BASE_URL}/api/whiteboards/${whiteboardId}/cards/${cardId}/position`, {

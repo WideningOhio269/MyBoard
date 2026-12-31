@@ -22,6 +22,7 @@ interface LandmarkLayerProps {
   onDragStart: (e: any) => void
   onDragEnd: (landmark: Landmark, e: any) => void
   onDblClick: (landmark: Landmark) => void
+  onDelete: (landmark: Landmark) => void
 }
 
 /**
@@ -32,7 +33,7 @@ interface LandmarkLayerProps {
  * user zooms - the "lava tower" that stays put and stays visible while Cards
  * around it grow and shrink.
  */
-export function LandmarkLayer({ landmarks, stageScale, onDragStart, onDragEnd, onDblClick }: LandmarkLayerProps) {
+export function LandmarkLayer({ landmarks, stageScale, onDragStart, onDragEnd, onDblClick, onDelete }: LandmarkLayerProps) {
   const inverseScale = 1 / stageScale
 
   return (
@@ -46,6 +47,11 @@ export function LandmarkLayer({ landmarks, stageScale, onDragStart, onDragEnd, o
           onDragStart={onDragStart}
           onDragEnd={(e) => onDragEnd(landmark, e)}
           onDblClick={() => onDblClick(landmark)}
+          onContextMenu={(e) => {
+            e.evt.preventDefault()
+            e.cancelBubble = true
+            onDelete(landmark)
+          }}
           onMouseEnter={() => { document.body.style.cursor = 'pointer' }}
           onMouseLeave={() => { document.body.style.cursor = 'default' }}
         >

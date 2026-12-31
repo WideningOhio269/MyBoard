@@ -1,7 +1,7 @@
 // src/components/TextBoxOverlay.tsx
 import React, { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useCallback } from 'react'
 import {
-  createBlockOnCard, createBlockOnFrame, updateBlock,
+  createBlockOnCard, createBlockOnFrame,
   emptyTextContent,
 } from '../services/api/contentBlockService'
 import type { ContentBlock, TextContent } from '../services/api/contentBlockService'
@@ -9,6 +9,7 @@ import type { Card } from '../services/api/cardService'
 import type { Frame } from '../services/api/frameService'
 import { useSelectionStore } from '../stores/selectionStore'
 import { parentScale } from '../services/textScaling'
+import { queueSave, flushSave } from '../services/textSaveQueue'
 import { TextBoxView } from './TextBoxView'
 
 // #region public types
@@ -33,6 +34,9 @@ export interface TextBoxOverlayHandle {
   // React render in the way. clearLiveOffset marks the drag as released - the
   // text keeps easing until it settles on the committed position.
   setLiveOffset: (parentId: string, worldX: number, worldY: number) => void
+  // Starts editing the canvas text box under a screen point, if the given Card
+  // (or any Card) has one there. Returns whether it did.
+  editBoxAt: (clientX: number, clientY: number, cardId?: string) => boolean
   clearLiveOffset: (parentId: string) => void
 }
 
@@ -61,7 +65,6 @@ interface Props {
 const TEXT_TYPE = 'text'
 const DEFAULT_BOX_W = 180
 const DEFAULT_BOX_H = 60
-const SAVE_DEBOUNCE_MS = 500
 
 // Follow rate per 60fps frame at trail = 1 (the loosest setting). trail = 0
 // gives a rate of 1, i.e. the text is locked to the shape.
@@ -104,6 +107,36 @@ function newId(): string {
   return 'tb-' + Math.random().toString(36).slice(2, 12)
 }
 
+// Hides the parts of a text box that sit under a Card drawn above its own.
+// The text is HTML over the canvas, so the canvas can't cover it by itself.
+// Rectangles are in the box's own screen pixels.
+type Rect = { x0: number; y0: number; x1: number; y1: number }
+
+function clipPathAround(width: number, covers: Rect[]): string {
+  // Taller than any box, so text growing as you type is never cut off.
+  let visible: Rect[] = [{ x0: -4, y0: -4, x1: width + 4, y1: 100_000 }]
+  let clipped = false
+
+  for (const c of covers) {
+    visible = visible.flatMap(r => {
+      if (c.x0 >= r.x1 || c.x1 <= r.x0 || c.y0 >= r.y1 || c.y1 <= r.y0) return [r]
+      clipped = true
+      const top = Math.max(r.y0, c.y0)
+      const bottom = Math.min(r.y1, c.y1)
+      return [
+        { x0: r.x0, y0: r.y0, x1: r.x1, y1: c.y0 },
+        { x0: r.x0, y0: c.y1, x1: r.x1, y1: r.y1 },
+        { x0: r.x0, y0: top, x1: c.x0, y1: bottom },
+        { x0: c.x1, y0: top, x1: r.x1, y1: bottom },
+      ].filter(p => p.x1 > p.x0 && p.y1 > p.y0)
+    })
+  }
+
+  if (!clipped) return ''
+  const path = visible.map(r => `M${r.x0} ${r.y0}H${r.x1}V${r.y1}H${r.x0}Z`).join('')
+  return `path("${path || 'M0 0Z'}")`
+}
+
 // #endregion helpers
 
 // #region TextBoxOverlay
@@ -127,6 +160,8 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
   // Latest props for the animation loop, which outlives any single render.
   const latestRef = useRef({ cards, frames, stageScale, stagePos, textTrail })
   latestRef.current = { cards, frames, stageScale, stagePos, textTrail }
+  // data-box-id of the box being edited on the canvas, which is never clipped.
+  const editingKeyRef = useRef('')
 
   // The committed (React-state) position of the dragged node - what its text
   // boxes are currently laid out against.
@@ -163,10 +198,22 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
       el,
       geometry: geometryRef.current.get(el.dataset.boxId ?? ''),
       width: el.offsetWidth / scale,
+      left: el.offsetLeft,
+      top: el.offsetTop,
       height: el.offsetHeight / scale,
     }))
 
-    for (const { el, geometry, width, height } of items) {
+    // Every Card's current on-screen rectangle, including a live drag or pan.
+    const originX = panActive ? live.x : committedPan.x
+    const originY = panActive ? live.y : committedPan.y
+    const cardRects = latestRef.current.cards.map(card => {
+      const dragged = session?.kind === 'card' && session.id === card.id
+      const x0 = (dragged ? session.liveX : card.positionX) * scale + originX
+      const y0 = (dragged ? session.liveY : card.positionY) * scale + originY
+      return { id: card.id, x0, y0, x1: x0 + card.width * scale, y1: y0 + card.height * scale }
+    })
+
+    for (const { el, geometry, width, height, left, top } of items) {
       // shift = where the box should be vs. the committed layout; lag = how far
       // behind that it is currently allowed to trail. Both in screen px.
       let shiftX = 0, shiftY = 0, lagX = 0, lagY = 0
@@ -202,6 +249,15 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
         transform = `translate(${shiftX + lagX}px, ${shiftY + lagY}px)`
       }
       if (el.style.transform !== transform) el.style.transform = transform
+
+      const boxX = left + (transform ? shiftX + lagX : 0)
+      const boxY = top + (transform ? shiftY + lagY : 0)
+      const ownIndex = cardRects.findIndex(r => r.id === el.dataset.cardId)
+      const clipPath = el.dataset.boxId === editingKeyRef.current ? '' : clipPathAround(
+        el.offsetWidth,
+        cardRects.slice(ownIndex + 1).map(r => ({ x0: r.x0 - boxX, y0: r.y0 - boxY, x1: r.x1 - boxX, y1: r.y1 - boxY }))
+      )
+      if (el.style.clipPath !== clipPath) el.style.clipPath = clipPath
     }
   }, [cameraLiveRef])
 
@@ -275,10 +331,6 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
     return () => { cameraMovedRef.current = null }
   }, [cameraMovedRef, cameraLiveRef, applyTransforms, startLoop])
 
-  useLayoutEffect(() => {
-    applyTransforms()
-  }, [cards, frames, stageScale, stagePos, applyTransforms])
-
   useLayoutEffect(() => () => {
     if (frameIdRef.current !== null) cancelAnimationFrame(frameIdRef.current)
   }, [])
@@ -290,25 +342,11 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
   const setEditing = useSelectionStore(s => s.setEditing)
   const clearEditing = useSelectionStore(s => s.clearEditing)
 
-  // Debounced saves per block. Latest content wins.
-  const pendingSaves = useRef<Map<string, TextContent>>(new Map())
-  const saveTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
+  editingKeyRef.current = editingSurfaceId === 'world' ? `${editingBlockId}:${editingBoxId}` : ''
 
-  const scheduleSave = useCallback((blockId: string, content: TextContent) => {
-    pendingSaves.current.set(blockId, content)
-    const existing = saveTimers.current.get(blockId)
-    if (existing) clearTimeout(existing)
-    const timer = setTimeout(() => {
-      const tc = pendingSaves.current.get(blockId)
-      pendingSaves.current.delete(blockId)
-      saveTimers.current.delete(blockId)
-      if (!tc) return
-      updateBlock(blockId, JSON.stringify(tc)).catch(err => {
-        console.error('Failed to save text content:', err)
-      })
-    }, SAVE_DEBOUNCE_MS)
-    saveTimers.current.set(blockId, timer)
-  }, [])
+  useLayoutEffect(() => {
+    applyTransforms()
+  }, [cards, frames, blocks, stageScale, stagePos, editingBlockId, editingBoxId, editingSurfaceId, applyTransforms])
 
   // Update local content and schedule a save.
   const applyContent = useCallback((parentId: string, block: ContentBlock, next: TextContent) => {
@@ -317,8 +355,8 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
       map.set(parentId, { block, content: next })
       return map
     })
-    scheduleSave(block.id, next)
-  }, [scheduleSave])
+    queueSave(block.id, next)
+  }, [setBlocks])
 
   // Handle TipTap onUpdate: patch that box's doc, save.
   const handleDocChange = useCallback((blockId: string, boxId: string, doc: unknown) => {
@@ -331,17 +369,18 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
       if (!matchedParentId || !entry) return prev
       const nextBoxes = entry.content.textBoxes.map(b => b.id === boxId ? { ...b, doc } : b)
       const nextContent: TextContent = { ...entry.content, textBoxes: nextBoxes }
-      scheduleSave(blockId, nextContent)
+      queueSave(blockId, nextContent)
       const map = new Map(prev)
       map.set(matchedParentId, { block: entry.block, content: nextContent })
       return map
     })
-  }, [scheduleSave])
+  }, [setBlocks])
 
   // Exit edit: if empty, remove that box from the block.
   const handleEndEdit = useCallback((blockId: string, boxId: string, isEmpty: boolean) => {
     clearEditing()
-    if (!isEmpty) return
+    // Leaving the editor saves right away rather than waiting out the debounce.
+    if (!isEmpty) { void flushSave(blockId); return }
     setBlocks(prev => {
       let matchedParentId: string | null = null
       let entry: { block: ContentBlock; content: TextContent } | null = null
@@ -351,17 +390,29 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
       if (!matchedParentId || !entry) return prev
       const nextBoxes = entry.content.textBoxes.filter(b => b.id !== boxId)
       const nextContent: TextContent = { ...entry.content, textBoxes: nextBoxes }
-      scheduleSave(blockId, nextContent)
+      queueSave(blockId, nextContent)
       const map = new Map(prev)
       map.set(matchedParentId, { block: entry.block, content: nextContent })
       return map
     })
-  }, [clearEditing, scheduleSave])
+  }, [clearEditing, setBlocks])
 
   // Imperative API for WhiteboardCanvas.
   useImperativeHandle(ref, (): TextBoxOverlayHandle => ({
     changeDoc: handleDocChange,
     endEdit: handleEndEdit,
+    editBoxAt(clientX, clientY, cardId) {
+      const boxes = Array.from(rootRef.current?.querySelectorAll<HTMLElement>('[data-box-id]') ?? [])
+      const hit = boxes.reverse().find(el => {
+        if (cardId && el.dataset.cardId !== cardId) return false
+        const r = el.getBoundingClientRect()
+        return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
+      })
+      if (!hit) return false
+      const [blockId, boxId] = hit.dataset.boxId!.split(':')
+      setEditing(hit.dataset.parentId!, blockId, boxId)
+      return true
+    },
     async createTextBoxOnCard(card, localX, localY, surfaceId) {
       const parentId = card.id
       const existing = blocks.get(parentId)
@@ -473,6 +524,8 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
     const cardCtx = cardById.get(parentId)
     const frameCtx = frameById.get(parentId)
     if (!cardCtx && !frameCtx) continue
+    // A collapsed Frame shows only its pill, so its text is hidden with it.
+    if (frameCtx?.frame.isCollapsed) continue
 
     const parentWidth = cardCtx ? cardCtx.width : frameCtx!.frame.width
     const parentHeight = cardCtx ? cardCtx.height : frameCtx!.frame.height
@@ -491,7 +544,7 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
     const parentWorldY = cardWorld.y + frameLocal.y
 
     for (const box of entry.content.textBoxes) {
-      geometry.set(box.id, {
+      geometry.set(`${entry.block.id}:${box.id}`, {
         relX: box.x * parentScale(parentWidth),
         relY: box.y * parentScale(parentWidth),
         parentW: parentWidth,
@@ -499,7 +552,8 @@ export const TextBoxOverlay = forwardRef<TextBoxOverlayHandle, Props>(function T
       })
       rendered.push(
         <TextBoxView
-          key={box.id}
+          key={`${entry.block.id}:${box.id}`}
+          passThrough
           blockId={entry.block.id}
           box={box}
           parentId={parentId}

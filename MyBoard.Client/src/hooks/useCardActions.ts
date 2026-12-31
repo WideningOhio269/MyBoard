@@ -1,7 +1,10 @@
 // src/hooks/useCardActions.ts
-import { createCard, updateCardPosition, updateCardPin, deleteCard } from '../services/api/cardService'
+import { createCard, duplicateCard, updateCardPosition, updateCardPin, deleteCard } from '../services/api/cardService'
 import type { Card } from '../services/api/cardService'
 import type { Whiteboard } from '../services/api/whiteboardService'
+import { getFrames } from '../services/api/frameService'
+import type { Frame } from '../services/api/frameService'
+import { flushAllSaves, hasFailedSaves } from '../services/textSaveQueue'
 import { DESIGN_WIDTH } from '../services/textScaling'
 import { screenToWorld } from '../services/coordinates'
 import { CARD_DUPLICATE_OFFSET, CARD_DRAG_REENABLE_DELAY_MS } from '../services/canvasConstants'
@@ -12,6 +15,7 @@ interface UseCardActionsArgs {
   whiteboard: Whiteboard | null
   cards: Card[]
   setCards: React.Dispatch<React.SetStateAction<Card[]>>
+  setFrames: React.Dispatch<React.SetStateAction<Record<string, Frame[]>>>
   stagePos: { x: number; y: number }
   scale: number
   mousePosRef: React.RefObject<{ x: number; y: number }>
@@ -26,7 +30,7 @@ interface UseCardActionsArgs {
  * so this hook's boundary stays clean.
  */
 export function useCardActions({
-  whiteboard, cards, setCards, stagePos, scale, mousePosRef, isDraggingItemRef, textBoxOverlayRef,
+  whiteboard, cards, setCards, setFrames, stagePos, scale, mousePosRef, isDraggingItemRef, textBoxOverlayRef,
 }: UseCardActionsArgs) {
   const { selectCardForResize, clearSelection } = useSelectionStore()
 
@@ -51,13 +55,16 @@ export function useCardActions({
     if (!source) return
 
     try {
-      const newCard = await createCard(
-        whiteboard.id,
+      // The backend copies what it has stored, so unsaved typing goes first.
+      await flushAllSaves()
+      if (hasFailedSaves()) throw new Error('Text is not saved yet; not duplicating a stale copy')
+      const newCard = await duplicateCard(
+        whiteboard.id, source.id,
         source.positionX + CARD_DUPLICATE_OFFSET,
-        source.positionY + CARD_DUPLICATE_OFFSET,
-        source.width,
-        source.height
+        source.positionY + CARD_DUPLICATE_OFFSET
       )
+      const newFrames = await getFrames(newCard.id)
+      setFrames(prev => ({ ...prev, [newCard.id]: newFrames }))
       setCards(prev => [...prev, newCard])
       selectCardForResize(newCard.id)
     } catch (err) {
@@ -68,10 +75,12 @@ export function useCardActions({
   const handleDeleteFromMenu = async () => {
     const activeCardId = useSelectionStore.getState().focusedCardId ?? useSelectionStore.getState().selectedCardId
     if (!whiteboard || !activeCardId) return
+    if (!window.confirm('Delete this Card and everything in it? This cannot be undone.')) return
 
     try {
       await deleteCard(whiteboard.id, activeCardId)
       setCards(prev => prev.filter(c => c.id !== activeCardId))
+      setFrames(({ [activeCardId]: _removed, ...rest }) => rest)
       clearSelection()
     } catch (err) {
       console.error('Failed to delete card:', err)
@@ -102,6 +111,8 @@ export function useCardActions({
   const handleStageDoubleClick = async (e: any) => {
     if (e.target !== e.target.getStage()) return
     if (!whiteboard) return
+    // Text can hang below its Card; double-clicking it edits it.
+    if (textBoxOverlayRef.current?.editBoxAt(e.evt.clientX, e.evt.clientY)) return
 
     const stage = e.target.getStage()
     const pointer = stage.getPointerPosition()

@@ -26,7 +26,7 @@ export const FRAME_DRAG_REENABLE_DELAY_MS = 50
 export const LANDMARK_DRAG_REENABLE_DELAY_MS = 50
 
 // z-index layering for HTML overlays stacked above the Konva canvas
-export const Z_QUICK_MENU = 10
+export const Z_QUICK_MENU = 35
 export const Z_RENAME_INPUT = 20
 export const Z_TEXT_BOX_IDLE = 15
 export const Z_TEXT_BOX_EDITING = 30

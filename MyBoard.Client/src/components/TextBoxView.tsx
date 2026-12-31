@@ -28,6 +28,10 @@ interface Props {
   stagePos: { x: number; y: number }
   stageScale: number
   isEditing: boolean
+  // Canvas boxes let the pointer through while idle, so zooming, dragging and
+  // right-clicking reach the Card underneath; double-click is hit-tested by
+  // TextBoxOverlay.editBoxAt instead.
+  passThrough?: boolean
   onStartEdit: (blockId: string, boxId: string) => void
   onEndEdit: (blockId: string, boxId: string, isEmpty: boolean) => void
   onDocChange: (blockId: string, boxId: string, doc: unknown) => void
@@ -39,7 +43,7 @@ export function TextBoxView({
   blockId, box, parentId, cardId,
   parentWorldX, parentWorldY, parentWidth,
   stagePos, stageScale,
-  isEditing,
+  isEditing, passThrough,
   onStartEdit, onEndEdit, onDocChange,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -155,7 +159,7 @@ export function TextBoxView({
       borderRadius: 3,
       border: isEditing ? `2px solid ${FOCUS_COLOR}` : '2px solid transparent',
       backgroundColor: isEditing ? `rgba(${FOCUS_COLOR_RGB}, 0.06)` : 'transparent',
-      pointerEvents: 'auto',
+      pointerEvents: passThrough && !isEditing ? 'none' : 'auto',
       cursor: isEditing ? 'text' : 'default',
       zIndex: isEditing ? Z_TEXT_BOX_EDITING : Z_TEXT_BOX_IDLE,
       whiteSpace: 'pre-wrap',
@@ -165,12 +169,12 @@ export function TextBoxView({
       textRendering: 'geometricPrecision',
       WebkitFontSmoothing: 'antialiased',
     }
-  }, [box.x, box.y, box.w, parentWorldX, parentWorldY, parentWidth, stagePos.x, stagePos.y, stageScale, isEditing])
+  }, [box.x, box.y, box.w, parentWorldX, parentWorldY, parentWidth, stagePos.x, stagePos.y, stageScale, isEditing, passThrough])
 
   return (
     <div
       ref={containerRef}
-      data-box-id={box.id}
+      data-box-id={`${blockId}:${box.id}`}
       data-parent-id={parentId}
       data-card-id={cardId}
       style={style}
@@ -181,10 +185,6 @@ export function TextBoxView({
       onMouseDown={(e) => {
         // Prevent Konva stage from starting a drag when we mousedown on a box
         e.stopPropagation()
-      }}
-      onWheel={(e) => {
-        // Let canvas zoom continue to work when scroll happens over an idle box
-        if (!isEditing) e.stopPropagation()
       }}
     >
       <EditorContent editor={editor} />

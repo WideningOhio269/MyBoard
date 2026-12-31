@@ -117,6 +117,16 @@ public class CardsController : ControllerBase
         return Ok(card);
     }
 
+    // POST api/whiteboards/{whiteboardId}/cards/{cardId}/duplicate
+    // Copies a Card, including its Frames and their content, to a new position
+    [HttpPost("{cardId}/duplicate")]
+    public async Task<ActionResult<CardResponseDto>> Duplicate(Guid whiteboardId, Guid cardId, [FromBody] DuplicateCardDto dto)
+    {
+        var card = await _cardService.DuplicateAsync(whiteboardId, cardId, dto);
+        if (card is null) return NotFound($"Card {cardId} not found.");
+        return Ok(card);
+    }
+
     // DELETE api/whiteboards/{whiteboardId}/cards/{cardId}
     // Permanently removes a Card. Any Frames or ContentBlocks attached to it
     // are removed automatically through EF Core's cascade delete behavior.

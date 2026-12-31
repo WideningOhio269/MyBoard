@@ -1,12 +1,13 @@
 // src/components/CardLayer.tsx
 import { Group, Rect, Text } from 'react-konva'
-import type { Card } from '../services/api/cardService'
+import { getCardLabel, type Card } from '../services/api/cardService'
 import type { Frame } from '../services/api/frameService'
 import { useSelectionStore } from '../stores/selectionStore'
 import { FrameGroup } from './FrameGroup'
 import {
   CARD_FILL, CARD_BORDER_IDLE, FOCUS_COLOR, SELECTED_COLOR, CARD_LABEL_TEXT, DEBUG_COLOR, DEBUG_FILL,
 } from '../services/canvasTheme'
+import { CARD_TITLE_BAR_HEIGHT, CARD_TITLE_INSET } from '../services/canvasConstants'
 
 interface CardLayerProps {
   cards: Card[]
@@ -14,6 +15,7 @@ interface CardLayerProps {
   debugMode: boolean
   cardRefs: React.MutableRefObject<{ [key: string]: any }>
   frameRefs: React.MutableRefObject<{ [key: string]: any }>
+  onCardTitleClick: (card: Card) => void
   onCardDblClick: (card: Card, e: any) => void
   onCardDragStart: (e: any) => void
   onCardDragMove: (card: Card, e: any) => void
@@ -34,7 +36,7 @@ interface CardLayerProps {
  */
 export function CardLayer({
   cards, frames, debugMode, cardRefs, frameRefs,
-  onCardDblClick, onCardDragStart, onCardDragMove, onCardDragEnd, onCardResizeEnd,
+  onCardTitleClick, onCardDblClick, onCardDragStart, onCardDragMove, onCardDragEnd, onCardResizeEnd,
   onFrameDblClick, onFrameDragStart, onFrameDragMove, onFrameDragEnd, onFrameResizeEnd, onFrameCollapseToggle,
 }: CardLayerProps) {
   const focusedCardId = useSelectionStore(s => s.focusedCardId)
@@ -55,7 +57,19 @@ export function CardLayer({
           height={card.height}
           opacity={focusedCardId && focusedCardId !== card.id ? 0.35 : 1}
           draggable={editingParentId !== card.id}
-          onClick={() => { focusCard(card.id) }}
+          onClick={(e) => {
+            // Konva also reports right-clicks here. On some systems that comes
+            // after onContextMenu and would undo the selection it just made.
+            if (e.evt.button !== 0) return
+            // A Card selected for resize is renamed by clicking its title;
+            // anywhere else on it switches to focus, as before.
+            const pointerY = e.currentTarget.getRelativePointerPosition()?.y ?? Infinity
+            if (selectedCardId === card.id && pointerY < CARD_TITLE_BAR_HEIGHT) {
+              onCardTitleClick(card)
+            } else {
+              focusCard(card.id)
+            }
+          }}
           onDblClick={(e) => onCardDblClick(card, e)}
           onContextMenu={(e) => {
             e.evt.preventDefault()
@@ -85,9 +99,12 @@ export function CardLayer({
             shadowOffsetY={4}
           />
           <Text
-            text="Card"
-            x={12}
-            y={12}
+            text={getCardLabel(card, cards)}
+            x={CARD_TITLE_INSET}
+            y={CARD_TITLE_INSET}
+            width={card.width - CARD_TITLE_INSET * 2}
+            wrap="none"
+            ellipsis
             fontSize={12}
             fill={CARD_LABEL_TEXT}
             fontFamily="Segoe UI, system-ui, sans-serif"

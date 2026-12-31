@@ -35,6 +35,10 @@ namespace MyBoard.Api.Migrations
                     b.Property<bool>("IsLocalPin")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<double>("PositionX")
                         .HasColumnType("REAL");
 

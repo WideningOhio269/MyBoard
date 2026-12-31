@@ -1,5 +1,6 @@
 // src/hooks/useCardActions.ts
-import { createCard, duplicateCard, updateCardPosition, updateCardPin, deleteCard } from '../services/api/cardService'
+import { useState } from 'react'
+import { createCard, duplicateCard, updateCardPosition, updateCardPin, updateCardName, deleteCard } from '../services/api/cardService'
 import type { Card } from '../services/api/cardService'
 import type { Whiteboard } from '../services/api/whiteboardService'
 import { getFrames } from '../services/api/frameService'
@@ -8,7 +9,7 @@ import { flushAllSaves, hasFailedSaves } from '../services/textSaveQueue'
 import { DESIGN_WIDTH } from '../services/textScaling'
 import { screenToWorld } from '../services/coordinates'
 import { CARD_DUPLICATE_OFFSET, CARD_DRAG_REENABLE_DELAY_MS } from '../services/canvasConstants'
-import { useSelectionStore } from '../stores/selectionStore'
+import { useSelectionStore, type RenameSurface } from '../stores/selectionStore'
 import type { TextBoxOverlayHandle } from '../components/TextBoxOverlay'
 
 interface UseCardActionsArgs {
@@ -32,7 +33,8 @@ interface UseCardActionsArgs {
 export function useCardActions({
   whiteboard, cards, setCards, setFrames, stagePos, scale, mousePosRef, isDraggingItemRef, textBoxOverlayRef,
 }: UseCardActionsArgs) {
-  const { selectCardForResize, clearSelection } = useSelectionStore()
+  const { selectCardForResize, clearSelection, setRenamingCardId } = useSelectionStore()
+  const [renameValue, setRenameValue] = useState('')
 
   // #region quick-menu-actions
   const handleCreateFromMenu = async () => {
@@ -107,6 +109,31 @@ export function useCardActions({
   }
   // #endregion quick-menu-actions
 
+  // #region handle-card-rename
+  const handleStartCardRename = (card: Card, surface: RenameSurface) => {
+    setRenameValue(card.name)
+    setRenamingCardId(card.id, surface)
+  }
+
+  // Unlike a Frame, a Card may be left blank: that returns it to its default label.
+  const handleCardRenameCommit = async () => {
+    const cardId = useSelectionStore.getState().renamingCardId
+    const card = cards.find(c => c.id === cardId)
+    setRenamingCardId(null)
+    if (!whiteboard || !card) return
+
+    const name = renameValue.trim()
+    if (name === card.name) return
+    setCards(prev => prev.map(c => c.id === card.id ? { ...c, name } : c))
+
+    try {
+      await updateCardName(whiteboard.id, card.id, name)
+    } catch (err) {
+      console.error('Failed to rename card:', err)
+    }
+  }
+  // #endregion handle-card-rename
+
   // #region handle-double-click
   const handleStageDoubleClick = async (e: any) => {
     if (e.target !== e.target.getStage()) return
@@ -179,6 +206,9 @@ export function useCardActions({
     handleDuplicateFromMenu,
     handleDeleteFromMenu,
     handleTogglePinFromMenu,
+    renameValue, setRenameValue,
+    handleStartCardRename,
+    handleCardRenameCommit,
     handleSetPin,
     handleStageDoubleClick,
     cardLocalDesignCoords,

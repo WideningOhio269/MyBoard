@@ -78,6 +78,7 @@ export function useKeyboardControls({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (useSelectionStore.getState().renamingFrameId) return
+      if (useSelectionStore.getState().renamingCardId) return
       // Same guard while a dropped Landmark is being named.
       if (useSelectionStore.getState().renamingLandmarkId) return
       // Same guard for text-editor mode - WASD/space should type as literals,

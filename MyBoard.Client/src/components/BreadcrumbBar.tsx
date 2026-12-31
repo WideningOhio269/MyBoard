@@ -2,7 +2,7 @@
 import type { CSSProperties } from 'react'
 import { useState } from 'react'
 import { useSelectionStore } from '../stores/selectionStore'
-import type { Card } from '../services/api/cardService'
+import { getCardLabel, type Card } from '../services/api/cardService'
 import type { Frame } from '../services/api/frameService'
 
 // #region types
@@ -11,11 +11,26 @@ interface BreadcrumbBarProps {
   cards: Card[]
   frames: Record<string, Frame[]>
   debugMode: boolean
+  cardRename: BreadcrumbRename<Card>
+  frameRename: BreadcrumbRename<Frame>
+}
+
+// The Card and Frame action hooks own the rename text and saving; this bar
+// only shows an input for them.
+interface BreadcrumbRename<T> {
+  value: string
+  setValue: (value: string) => void
+  onStart: (item: T) => void
+  onCommit: () => void
+  onCancel: () => void
 }
 
 interface BreadcrumbSegment {
   label: string
   onClick: (() => void) | null
+  title?: string
+  // Present while this segment is being renamed
+  rename?: Pick<BreadcrumbRename<unknown>, 'value' | 'setValue' | 'onCommit' | 'onCancel'>
 }
 // #endregion types
 
@@ -45,6 +60,17 @@ const boardLabelStyle: CSSProperties = {
   borderRadius: '3px',
   padding: '2px 8px',
   letterSpacing: '1px',
+}
+
+const renameInputStyle: CSSProperties = {
+  width: '180px',
+  font: 'inherit',
+  color: 'var(--color-text)',
+  backgroundColor: 'var(--color-bg)',
+  border: '1px solid var(--color-border)',
+  borderRadius: '3px',
+  padding: '1px 4px',
+  outline: 'none',
 }
 
 const debugBadgeStyle: CSSProperties = {
@@ -85,6 +111,27 @@ function SegmentLabel({ segment }: { segment: BreadcrumbSegment }) {
   const [hovered, setHovered] = useState(false)
   const isClickable = segment.onClick !== null
 
+  if (segment.rename) {
+    const { value, setValue, onCommit, onCancel } = segment.rename
+    return (
+      <input
+        autoFocus
+        aria-label="Rename"
+        placeholder={segment.label}
+        value={value}
+        style={renameInputStyle}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') onCommit()
+          if (e.key === 'Escape') onCancel()
+          e.stopPropagation()
+        }}
+        onBlur={onCommit}
+      />
+    )
+  }
+
   const style: CSSProperties = {
     color: isClickable
       ? (hovered ? 'var(--color-text)' : 'var(--color-text-dim)')
@@ -96,6 +143,7 @@ function SegmentLabel({ segment }: { segment: BreadcrumbSegment }) {
   return (
     <span
       style={style}
+      title={segment.title}
       onClick={segment.onClick ?? undefined}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -107,10 +155,14 @@ function SegmentLabel({ segment }: { segment: BreadcrumbSegment }) {
 // #endregion segment
 
 // #region component
-export function BreadcrumbBar({ whiteboardName, cards, frames, debugMode }: BreadcrumbBarProps) {
+export function BreadcrumbBar({ whiteboardName, cards, frames, debugMode, cardRename, frameRename }: BreadcrumbBarProps) {
   const focusedCardId = useSelectionStore(s => s.focusedCardId)
   const selectedCardId = useSelectionStore(s => s.selectedCardId)
   const focusedFrameId = useSelectionStore(s => s.focusedFrameId)
+  const selectedFrameId = useSelectionStore(s => s.selectedFrameId)
+  const renamingCardId = useSelectionStore(s => s.renamingCardId)
+  const renamingFrameId = useSelectionStore(s => s.renamingFrameId)
+  const renamingHere = useSelectionStore(s => s.renamingSurface === 'breadcrumb')
   const focusCard = useSelectionStore(s => s.focusCard)
   const clearSelection = useSelectionStore(s => s.clearSelection)
 
@@ -126,22 +178,28 @@ export function BreadcrumbBar({ whiteboardName, cards, frames, debugMode }: Brea
 
   // Segment 2: Card — present when a card is active
   if (activeCardId) {
-    const cardIndex = cards.findIndex(c => c.id === activeCardId)
-    const cardLabel = cardIndex >= 0 ? `Card ${cardIndex + 1}` : 'Card'
-
-    const hasFrameFocused = focusedFrameId && frames[activeCardId]?.some(f => f.id === focusedFrameId)
+    const card = cards.find(c => c.id === activeCardId)
+    const activeFrameId = selectedFrameId ?? focusedFrameId
+    const frame = frames[activeCardId]?.find(f => f.id === activeFrameId)
 
     segments.push({
-      label: cardLabel,
-      onClick: hasFrameFocused ? () => focusCard(activeCardId) : null,
+      label: card ? getCardLabel(card, cards) : 'Card',
+      title: 'Click to rename',
+      // With a Frame active this also steps back out to the Card
+      onClick: card ? () => {
+        if (frame) focusCard(card.id)
+        cardRename.onStart(card)
+      } : null,
+      rename: renamingHere && renamingCardId === activeCardId ? cardRename : undefined,
     })
 
-    // Segment 3: Frame — present when a frame is focused within the active card
-    if (hasFrameFocused) {
-      const frameName = frames[activeCardId]?.find(f => f.id === focusedFrameId)?.name ?? 'Frame'
+    // Segment 3: Frame — present when a frame is active within the active card
+    if (frame) {
       segments.push({
-        label: frameName,
-        onClick: null,
+        label: frame.name,
+        title: 'Click to rename',
+        onClick: () => frameRename.onStart(frame),
+        rename: renamingHere && renamingFrameId === frame.id ? frameRename : undefined,
       })
     }
   }

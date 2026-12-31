@@ -117,6 +117,16 @@ public class CardsController : ControllerBase
         return Ok(card);
     }
 
+    // PATCH api/whiteboards/{whiteboardId}/cards/{cardId}/name
+    // Renames a Card; an empty name returns it to its default label
+    [HttpPatch("{cardId}/name")]
+    public async Task<ActionResult<CardResponseDto>> UpdateName(Guid whiteboardId, Guid cardId, [FromBody] UpdateCardNameDto dto)
+    {
+        var card = await _cardService.UpdateNameAsync(whiteboardId, cardId, dto);
+        if (card is null) return NotFound($"Card {cardId} not found.");
+        return Ok(card);
+    }
+
     // POST api/whiteboards/{whiteboardId}/cards/{cardId}/duplicate
     // Copies a Card, including its Frames and their content, to a new position
     [HttpPost("{cardId}/duplicate")]

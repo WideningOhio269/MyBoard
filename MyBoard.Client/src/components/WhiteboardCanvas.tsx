@@ -22,6 +22,7 @@ import { CanvasGrid } from './CanvasGrid'
 import { CardLayer } from './CardLayer'
 import { LandmarkLayer } from './LandmarkLayer'
 import { QuickAccessMenu } from './QuickAccessMenu'
+import { CardRenameInput } from './CardRenameInput'
 import { FrameRenameInput } from './FrameRenameInput'
 import { LandmarkRenameInput } from './LandmarkRenameInput'
 import { PinnedCardsHud } from './PinnedCardsHud'
@@ -47,8 +48,10 @@ export function WhiteboardCanvas() {
   // FrameGroup can all read it directly without prop drilling
   const selectedCardId = useSelectionStore(s => s.selectedCardId)
   const selectedFrameId = useSelectionStore(s => s.selectedFrameId)
+  const renamingCardId = useSelectionStore(s => s.renamingCardId)
+  const renamingOnCanvas = useSelectionStore(s => s.renamingSurface === 'canvas')
   const renamingFrameId = useSelectionStore(s => s.renamingFrameId)
-  const { setRenamingFrameId, clearSelection } = useSelectionStore()
+  const { setRenamingCardId, setRenamingFrameId, clearSelection } = useSelectionStore()
 
   const cardRefs = useRef<{ [key: string]: any }>({})
   const frameRefs = useRef<{ [key: string]: any }>({})
@@ -131,6 +134,9 @@ export function WhiteboardCanvas() {
   // stays here rather than in either action hook.
   const handleCardDblClick = (card: Card, e: any) => {
     e.cancelBubble = true
+    // Konva counts a right-click then a quick left-click as a double-click, so
+    // selecting a Card and going straight for its title lands here too.
+    if (useSelectionStore.getState().renamingCardId === card.id) return
     if (!textBoxOverlayRef.current) return
     if (textBoxOverlayRef.current.editBoxAt(e.evt.clientX, e.evt.clientY, card.id)) return
     const { cardLocalX, cardLocalY, designX, designY } = cardActions.cardLocalDesignCoords(card, e)
@@ -198,6 +204,20 @@ export function WhiteboardCanvas() {
         cards={cards}
         frames={frames}
         debugMode={debugMode}
+        cardRename={{
+          value: cardActions.renameValue,
+          setValue: cardActions.setRenameValue,
+          onStart: (card) => cardActions.handleStartCardRename(card, 'breadcrumb'),
+          onCommit: cardActions.handleCardRenameCommit,
+          onCancel: () => setRenamingCardId(null),
+        }}
+        frameRename={{
+          value: frameActions.renameValue,
+          setValue: frameActions.setRenameValue,
+          onStart: (frame) => frameActions.handleStartFrameRename(frame, 'breadcrumb'),
+          onCommit: frameActions.handleFrameRenameCommit,
+          onCancel: () => setRenamingFrameId(null),
+        }}
       />
 
       {/* Canvas container. Its background comes from the appearance setting
@@ -254,6 +274,7 @@ export function WhiteboardCanvas() {
                 debugMode={debugMode}
                 cardRefs={cardRefs}
                 frameRefs={frameRefs}
+                onCardTitleClick={(card) => cardActions.handleStartCardRename(card, 'canvas')}
                 onCardDblClick={handleCardDblClick}
                 onCardDragStart={cardActions.handleCardDragStart}
                 onCardDragMove={cardActions.handleCardDragMove}
@@ -320,8 +341,23 @@ export function WhiteboardCanvas() {
           </div>
         )}
 
+        {/* Inline rename input overlay for Cards */}
+        {renamingCardId && renamingOnCanvas && (
+          <CardRenameInput
+            cards={cards}
+            renamingCardId={renamingCardId}
+            renameValue={cardActions.renameValue}
+            setRenameValue={cardActions.setRenameValue}
+            stagePos={camera.stagePos}
+            scale={camera.scale}
+            container={camera.dimensions}
+            onCommit={cardActions.handleCardRenameCommit}
+            onCancel={() => setRenamingCardId(null)}
+          />
+        )}
+
         {/* Inline rename input overlay for Frames */}
-        {renamingFrameId && (
+        {renamingFrameId && renamingOnCanvas && (
           <FrameRenameInput
             cards={cards}
             frames={frames}

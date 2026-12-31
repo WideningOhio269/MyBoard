@@ -8,10 +8,10 @@ import type { Card } from '../services/api/cardService'
 import { clampFrameToCard } from '../services/frameGeometry'
 import { DESIGN_WIDTH } from '../services/textScaling'
 import {
-  FRAME_TITLE_BAR_HEIGHT, DEFAULT_FRAME_WIDTH, DEFAULT_FRAME_HEIGHT, DEFAULT_FRAME_OFFSET,
+  FRAME_TITLE_BAR_HEIGHT, DEFAULT_FRAME_WIDTH, DEFAULT_FRAME_HEIGHT, DEFAULT_FRAME_OFFSET, DEFAULT_FRAME_OFFSET_Y,
   FRAME_DRAG_REENABLE_DELAY_MS,
 } from '../services/canvasConstants'
-import { useSelectionStore } from '../stores/selectionStore'
+import { useSelectionStore, type RenameSurface } from '../stores/selectionStore'
 import type { TextBoxOverlayHandle } from '../components/TextBoxOverlay'
 
 interface UseFrameActionsArgs {
@@ -45,6 +45,11 @@ export function useFrameActions({
     return { frameLocalX, frameLocalY, designX: frameLocalX / frameScale, designY: frameLocalY / frameScale }
   }
 
+  const handleStartFrameRename = (frame: Frame, surface: RenameSurface) => {
+    setRenameValue(frame.name)
+    setRenamingFrameId(frame.id, surface)
+  }
+
   // Frame double-click - a click on the top title-bar strip starts rename
   // (preserving the existing UX); anywhere else creates a text box in the frame.
   const handleFrameDblClick = (card: Card, frame: Frame, e: any) => {
@@ -53,8 +58,7 @@ export function useFrameActions({
     if (textBoxOverlayRef.current.editBoxAt(e.evt.clientX, e.evt.clientY, card.id)) return
     const { frameLocalY, designX, designY } = frameLocalDesignCoords(card, frame, e)
     if (frameLocalY < FRAME_TITLE_BAR_HEIGHT) {
-      setRenamingFrameId(frame.id)
-      setRenameValue(frame.name)
+      handleStartFrameRename(frame, 'canvas')
       return
     }
     textBoxOverlayRef.current.createTextBoxOnFrame(card, frame, designX, designY)
@@ -198,7 +202,7 @@ export function useFrameActions({
     if (!activeCardId) return
     try {
       const newFrame = await createFrame(
-        activeCardId, 'Frame', DEFAULT_FRAME_WIDTH, DEFAULT_FRAME_HEIGHT, DEFAULT_FRAME_OFFSET, DEFAULT_FRAME_OFFSET
+        activeCardId, 'Frame', DEFAULT_FRAME_WIDTH, DEFAULT_FRAME_HEIGHT, DEFAULT_FRAME_OFFSET, DEFAULT_FRAME_OFFSET_Y
       )
       setFrames(prev => ({
         ...prev,
@@ -255,6 +259,7 @@ export function useFrameActions({
     handleFrameCollapseToggle,
     handleCreateFrameFromMenu,
     handleDeleteActiveFrame,
+    handleStartFrameRename,
     handleFrameRenameCommit,
   }
 }

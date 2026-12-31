@@ -18,9 +18,17 @@ A personal digital whiteboard app — infinite spatial canvas for solo use. Perm
 - **Frontend:** React, TypeScript, Vite, Konva.js / react-konva
 - **Dev tools:** Visual Studio (backend), VS Code (frontend)
 - **API docs:** Scalar UI at `/scalar/v1`
-- **Dev DB:** `myboard_dev.db` (SQLite)
-- **Frontend dev server:** `http://localhost:5173`
-- **Backend dev server:** `http://localhost:5000`
+- **Test board (`test` branch):** frontend `http://localhost:5173`, backend `https://localhost:7132`, database `myboard_dev.db`
+- **Main board (`main` branch, real notes):** frontend `http://localhost:5174`, backend `https://localhost:7133`, database `myboard_main.db`
+
+---
+
+## Branches
+
+- `test` is where all work goes. Branch from it and open pull requests into it, or commit to it directly.
+- `main` is the stable board that holds real notes. Never push to it. It only receives pull requests from `test`, which the developer merges.
+- Merge `test` into `main` with a merge commit, not a squash.
+- Never read, edit, migrate or delete `myboard_main.db` unless asked.
 
 ---
 

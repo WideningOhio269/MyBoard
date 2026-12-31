@@ -53,6 +53,35 @@ npm install
 npm run dev
 ```
 
+### Main board and test board
+
+There are two branches, each checked out in its own folder with its own database, so both can run at once.
+
+| | Main board (real notes) | Test board (new features) |
+|---|---|---|
+| Branch | `main` | `test` |
+| Open at | http://localhost:5174 | http://localhost:5173, with a TEST badge |
+| Backend | https://localhost:7133 | https://localhost:7132 |
+| Database | `MyBoard.Api/myboard_main.db` | `MyBoard.Api/myboard_dev.db` |
+
+The commands above run the test board. To run the main board from its own folder:
+
+```bash
+# 1. Backend
+cd MyBoard.Api
+dotnet ef database update -- --environment Stable
+dotnet run --launch-profile stable
+
+# 2. Frontend, in a second terminal
+cd MyBoard.Client
+npm install
+npm run dev:stable
+```
+
+All work goes to `test`. It reaches `main` only through a pull request from `test`, merged with a merge commit (not squash) so the branches stay in step.
+
+To update the main board: stop its backend, copy `myboard_main.db` somewhere safe, run `git pull`, then run the commands above again. Never run `git clean -x` in that folder, because it would delete the notes database.
+
 ## Project layout
 
 ```

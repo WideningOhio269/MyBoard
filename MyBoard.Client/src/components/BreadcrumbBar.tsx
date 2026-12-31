@@ -33,6 +33,20 @@ const barStyle: CSSProperties = {
   flexShrink: 0,
 }
 
+// Set by the Vite mode (.env.development / .env.stable); empty on the main board.
+const BOARD_LABEL = import.meta.env.VITE_BOARD_LABEL
+
+const boardLabelStyle: CSSProperties = {
+  marginRight: '12px',
+  fontSize: '11px',
+  fontWeight: 700,
+  color: '#1a1a2e',
+  backgroundColor: '#ffb703',
+  borderRadius: '3px',
+  padding: '2px 8px',
+  letterSpacing: '1px',
+}
+
 const debugBadgeStyle: CSSProperties = {
   marginLeft: '12px',
   fontSize: '10px',
@@ -134,6 +148,7 @@ export function BreadcrumbBar({ whiteboardName, cards, frames, debugMode }: Brea
 
   return (
     <div style={barStyle}>
+      {BOARD_LABEL && <span style={boardLabelStyle}>{BOARD_LABEL}</span>}
       {segments.map((segment, i) => (
         <span key={i} style={{ display: 'flex', alignItems: 'center' }}>
           {i > 0 && <Chevron />}
